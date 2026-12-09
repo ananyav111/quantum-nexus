@@ -1,0 +1,5 @@
+name,industry,category,tier,criticality,country,contact_email,internet_exposed,data_sensitivity,data_lifetime_years,migration_years_estimate,migration_target_date,provides_to
+Aurora Ledger Analytics,Data & Analytics,analytics,1,4,United Kingdom,security@aurora-ledger.example,true,restricted,12,2,2028-06-30,Enterprise Data Lake;Fraud Analytics Engine
+Beacon Messaging Hub,Customer Communications,messaging,1,3,India,,true,confidential,5,1.5,,Contact Centre Platform
+Cinder Key Services,Cryptographic Software,software_vendor,2,4,Germany,pqc@cinderkeys.example,false,internal,5,1,2027-09-30,Aurora Ledger Analytics
+Dunmore Fibre,Infrastructure,infrastructure,3,2,Ireland,,false,internal,3,2,,Cinder Key Services

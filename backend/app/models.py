@@ -1,0 +1,435 @@
+"""SQLAlchemy ORM models for Quantum Nexus.
+
+Every tenant-owned table carries ``organisation_id`` so that all queries can be
+scoped to the caller's workspace (organisation-level isolation). ``is_demo``
+marks synthetic demonstration records so the UI and reports can label them.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# Tenancy & identity
+# ---------------------------------------------------------------------------
+class Organisation(TimestampMixin, Base):
+    __tablename__ = "organisations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    industry: Mapped[str] = mapped_column(String(100), default="Financial Services")
+    region: Mapped[str] = mapped_column(String(100), default="Global")
+    criticality: Mapped[str] = mapped_column(String(30), default="critical_infrastructure")
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class User(TimestampMixin, Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(40), nullable=False)
+    organisation_id: Mapped[int | None] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserOrgAccess(Base):
+    """Additional workspaces a user (e.g. a consultant) may access."""
+
+    __tablename__ = "user_org_access"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), primary_key=True)
+
+
+class OrgSettings(Base):
+    __tablename__ = "org_settings"
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), primary_key=True)
+    risk_weights: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    confidence_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    lifetime_scenario: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    monitoring_schedule: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    financial_defaults: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    blast_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    last_drift_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# ---------------------------------------------------------------------------
+# Supplier ecosystem
+# ---------------------------------------------------------------------------
+class Supplier(TimestampMixin, Base):
+    __tablename__ = "suppliers"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "name", name="uq_supplier_org_name"),
+        Index("ix_supplier_org_risk", "organisation_id", "risk_score"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    industry: Mapped[str] = mapped_column(String(100), default="Technology")
+    category: Mapped[str] = mapped_column(String(50), default="software_vendor")
+    tier: Mapped[int] = mapped_column(Integer, default=1)
+    criticality: Mapped[int] = mapped_column(Integer, default=3)  # 1 (low) .. 5 (critical)
+    description: Mapped[str] = mapped_column(Text, default="")
+    country: Mapped[str] = mapped_column(String(80), default="")
+    contact_email: Mapped[str] = mapped_column(String(255), default="")
+    internet_exposed: Mapped[bool] = mapped_column(Boolean, default=False)
+    data_sensitivity: Mapped[str] = mapped_column(String(30), default="internal")
+    data_lifetime_years: Mapped[float] = mapped_column(Float, default=5)
+    migration_years_estimate: Mapped[float] = mapped_column(Float, default=2)
+    migration_target_date: Mapped[date | None] = mapped_column(Date)
+    assessed: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_assessed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_assessment_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    authorised_scan_targets: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Derived values written by the scoring pipeline (services.pipeline.recompute_org)
+    status: Mapped[str] = mapped_column(String(40), default="not_yet_assessed", index=True)
+    readiness_score: Mapped[float] = mapped_column(Float, default=0)
+    risk_score: Mapped[float] = mapped_column(Float, default=0)
+    risk_category: Mapped[str] = mapped_column(String(20), default="unknown")
+    confidence_score: Mapped[float] = mapped_column(Float, default=0)
+    confidence_level: Mapped[str] = mapped_column(String(20), default="unknown")
+    blast_radius: Mapped[float] = mapped_column(Float, default=0)
+    migration_progress: Mapped[float] = mapped_column(Float, default=0)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    assets: Mapped[list[CryptographicAsset]] = relationship(back_populates="supplier", cascade="all, delete-orphan")
+    evidence: Mapped[list[Evidence]] = relationship(back_populates="supplier", cascade="all, delete-orphan")
+
+
+class Entity(Base):
+    """Node in the ecosystem graph. Suppliers are mirrored as entities (supplier_id set)."""
+
+    __tablename__ = "entities"
+    __table_args__ = (UniqueConstraint("organisation_id", "name", "entity_type", name="uq_entity_org_name_type"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), unique=True)
+    criticality: Mapped[int] = mapped_column(Integer, default=3)
+    description: Mapped[str] = mapped_column(Text, default="")
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Dependency(TimestampMixin, Base):
+    """Directed edge: source provides something to target (upstream -> downstream)."""
+
+    __tablename__ = "dependencies"
+    __table_args__ = (
+        UniqueConstraint("source_entity_id", "target_entity_id", "relationship_type", name="uq_dependency_edge"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    source_entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    target_entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    relationship_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    criticality: Mapped[int] = mapped_column(Integer, default=3)
+    strength: Mapped[float] = mapped_column(Float, default=0.7)
+    redundant: Mapped[bool] = mapped_column(Boolean, default=False)
+    evidence_reference: Mapped[str] = mapped_column(String(255), default="")
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class CryptographicAsset(Base):
+    __tablename__ = "crypto_assets"
+    __table_args__ = (Index("ix_asset_org_supplier", "organisation_id", "supplier_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    asset_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    asset_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    algorithm: Mapped[str] = mapped_column(String(60), nullable=False)
+    key_size: Mapped[int | None] = mapped_column(Integer)
+    usage: Mapped[str] = mapped_column(String(30), default="key_exchange")
+    location: Mapped[str] = mapped_column(String(255), default="")
+    exposure: Mapped[str] = mapped_column(String(20), default="internal")
+    data_lifetime_years: Mapped[float] = mapped_column(Float, default=5)
+    quantum_vulnerable: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    discovery_source: Mapped[str] = mapped_column(String(40), default="manual")
+    verification_status: Mapped[str] = mapped_column(String(20), default="unverified")
+    cert_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    migration_status: Mapped[str] = mapped_column(String(20), default="not_started", index=True)
+    target_algorithm: Mapped[str] = mapped_column(String(160), default="")
+    discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    supplier: Mapped[Supplier] = relationship(back_populates="assets")
+
+
+class Evidence(TimestampMixin, Base):
+    __tablename__ = "evidence"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    evidence_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), default="")
+    source: Mapped[str] = mapped_column(String(30), default="supplier")  # supplier | independent | platform
+    file_reference: Mapped[str | None] = mapped_column(String(500))
+    file_name: Mapped[str | None] = mapped_column(String(255))
+    file_sha256: Mapped[str | None] = mapped_column(String(64))
+    verification_status: Mapped[str] = mapped_column(String(20), default="unverified")
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scope: Mapped[list[str]] = mapped_column(JSON, default=list)
+    claims_pqc_ready: Mapped[bool] = mapped_column(Boolean, default=False)
+    contradiction: Mapped[bool] = mapped_column(Boolean, default=False)
+    contradiction_note: Mapped[str] = mapped_column(Text, default="")
+    signature_reference: Mapped[int | None] = mapped_column(ForeignKey("attestations.id", ondelete="SET NULL"))
+    confidence_contribution: Mapped[float] = mapped_column(Float, default=0)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    supplier: Mapped[Supplier] = relationship(back_populates="evidence")
+
+
+class Assessment(TimestampMixin, Base):
+    """Supplier questionnaire (self-declaration)."""
+
+    __tablename__ = "assessments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    answers: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    completeness: Mapped[float] = mapped_column(Float, default=0)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submitted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class RiskAssessment(Base):
+    __tablename__ = "risk_assessments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    risk_score: Mapped[float] = mapped_column(Float)
+    risk_category: Mapped[str] = mapped_column(String(20))
+    confidence_score: Mapped[float] = mapped_column(Float)
+    contributing_factors: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    recommended_actions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    assessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class RiskSnapshot(Base):
+    __tablename__ = "risk_snapshots"
+    __table_args__ = (UniqueConstraint("organisation_id", "captured_on", name="uq_snapshot_org_day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    captured_on: Mapped[date] = mapped_column(Date, nullable=False)
+    avg_risk: Mapped[float] = mapped_column(Float)
+    critical: Mapped[int] = mapped_column(Integer)
+    high: Mapped[int] = mapped_column(Integer)
+    medium: Mapped[int] = mapped_column(Integer)
+    low: Mapped[int] = mapped_column(Integer)
+    avg_confidence: Mapped[float] = mapped_column(Float)
+    readiness_pct: Mapped[float] = mapped_column(Float)
+    vulnerable_assets: Mapped[int] = mapped_column(Integer)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# ---------------------------------------------------------------------------
+# Migration planning
+# ---------------------------------------------------------------------------
+class MigrationPlan(TimestampMixin, Base):
+    __tablename__ = "migration_plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    scenario: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    solver: Mapped[str] = mapped_column(String(60))
+    solver_status: Mapped[str] = mapped_column(String(120), default="")
+    objective_value: Mapped[float | None] = mapped_column(Float)
+    total_estimated_cost: Mapped[float] = mapped_column(Float, default=0)
+    total_effort: Mapped[float] = mapped_column(Float, default=0)
+    residual_risk: Mapped[float] = mapped_column(Float, default=0)
+    baseline_comparison: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    timeline: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    waves: Mapped[list[MigrationWave]] = relationship(cascade="all, delete-orphan", order_by="MigrationWave.wave_number")
+    tasks: Mapped[list[MigrationTask]] = relationship(cascade="all, delete-orphan", order_by="MigrationTask.period")
+
+
+class MigrationWave(Base):
+    __tablename__ = "migration_waves"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    migration_plan_id: Mapped[int] = mapped_column(ForeignKey("migration_plans.id", ondelete="CASCADE"), index=True)
+    wave_number: Mapped[int] = mapped_column(Integer)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    capacity: Mapped[float] = mapped_column(Float)
+    used_effort: Mapped[float] = mapped_column(Float, default=0)
+    assets: Mapped[list[int]] = mapped_column(JSON, default=list)
+    dependencies: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    estimated_cost: Mapped[float] = mapped_column(Float, default=0)
+    risk_reduction: Mapped[float] = mapped_column(Float, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="planned")
+
+
+class MigrationTask(Base):
+    __tablename__ = "migration_tasks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    migration_plan_id: Mapped[int] = mapped_column(ForeignKey("migration_plans.id", ondelete="CASCADE"), index=True)
+    wave_number: Mapped[int | None] = mapped_column(Integer)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"))
+    package_key: Mapped[str] = mapped_column(String(120))
+    package_name: Mapped[str] = mapped_column(String(255))
+    asset_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    period: Mapped[int | None] = mapped_column(Integer)  # 1-based month; None = not scheduled within horizon
+    effort_hours: Mapped[float] = mapped_column(Float)
+    cost: Mapped[float] = mapped_column(Float)
+    risk_reduction: Mapped[float] = mapped_column(Float)
+    depends_on: Mapped[list[str]] = mapped_column(JSON, default=list)
+    deadline_period: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="planned")
+
+
+# ---------------------------------------------------------------------------
+# Monitoring, finance, attestations, compatibility
+# ---------------------------------------------------------------------------
+class MonitoringEvent(Base):
+    __tablename__ = "monitoring_events"
+    __table_args__ = (Index("ix_event_org_status", "organisation_id", "status"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    event_type: Mapped[str] = mapped_column(String(50))
+    severity: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="")
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    assigned_to: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution_note: Mapped[str] = mapped_column(Text, default="")
+    dedupe_key: Mapped[str | None] = mapped_column(String(200), index=True)
+    trigger: Mapped[str] = mapped_column(String(30), default="scheduled")  # scheduled | milestone | event | demo_seed
+    reassessment_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class FinancialScenario(TimestampMixin, Base):
+    __tablename__ = "financial_scenarios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    scenario_name: Mapped[str] = mapped_column(String(200))
+    assumptions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    cost_breakdown: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    total_estimated_cost: Mapped[float] = mapped_column(Float, default=0)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class SigningKey(TimestampMixin, Base):
+    __tablename__ = "signing_keys"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_type: Mapped[str] = mapped_column(String(20))  # platform | supplier
+    owner_id: Mapped[int | None] = mapped_column(Integer)
+    algorithm: Mapped[str] = mapped_column(String(30), default="ML-DSA-65")
+    public_key_b64: Mapped[str] = mapped_column(Text)
+    private_key_encrypted: Mapped[str] = mapped_column(Text)
+    fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+
+
+class Attestation(TimestampMixin, Base):
+    __tablename__ = "attestations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    scope: Mapped[str] = mapped_column(String(255))
+    algorithm: Mapped[str] = mapped_column(String(30), default="ML-DSA-65")
+    signing_key_id: Mapped[int] = mapped_column(ForeignKey("signing_keys.id"))
+    payload: Mapped[str] = mapped_column(Text)  # canonical JSON that was signed (commitments only)
+    signature_b64: Mapped[str] = mapped_column(Text)
+    # Salted claims are visible only to the supplier and platform; organisations see disclosed claims only.
+    salted_claims: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    disclosed_claim_keys: Mapped[list[str]] = mapped_column(JSON, default=list)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class CompatibilityTest(Base):
+    __tablename__ = "compatibility_tests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    test_type: Mapped[str] = mapped_column(String(50))
+    target: Mapped[str] = mapped_column(String(255), default="")
+    algorithm: Mapped[str] = mapped_column(String(60), default="")
+    result: Mapped[str] = mapped_column(String(20))  # pass | fail | partial | not_run
+    details: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(30), default="manual_record")  # simulated_demo | manual_record | automated_probe
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Invitation(TimestampMixin, Base):
+    __tablename__ = "invitations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    email: Mapped[str] = mapped_column(String(255))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int | None] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    user_email: Mapped[str] = mapped_column(String(255), default="")
+    action: Mapped[str] = mapped_column(String(80), index=True)
+    entity_type: Mapped[str] = mapped_column(String(50), default="")
+    entity_id: Mapped[str] = mapped_column(String(50), default="")
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class MarketEntry(Base):
+    """Configurable, source-backed market/coverage comparison (global, platform-admin editable)."""
+
+    __tablename__ = "market_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    solution_category: Mapped[str] = mapped_column(String(120))
+    examples: Mapped[str] = mapped_column(String(255), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    capabilities: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    sources: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)

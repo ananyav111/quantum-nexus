@@ -1,0 +1,242 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Activity, Atom, Bot, Briefcase, Building2, ChevronLeft, ChevronRight, DollarSign, FileText, FlaskConical, Gauge, Hourglass,
+  LayoutDashboard, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { api } from "@/lib/api";
+import type { Me } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown";
+import { AnalystPanel } from "@/components/analyst-panel";
+import { Loading } from "@/components/qn";
+
+export const MeContext = React.createContext<{ me: Me | null; refresh: () => Promise<void> }>({ me: null, refresh: async () => {} });
+export const useMe = () => React.useContext(MeContext);
+
+const NAV = [
+  { group: "Command", items: [{ href: "/", label: "Overview", icon: LayoutDashboard }] },
+  {
+    group: "Challenge areas",
+    items: [
+      { href: "/suppliers", label: "Partner Readiness", icon: ShieldCheck, n: 1 },
+      { href: "/confidence", label: "Confidence", icon: Gauge, n: 2 },
+      { href: "/record-lifetime", label: "Record Lifetime", icon: Hourglass, n: 3 },
+      { href: "/network", label: "Network View", icon: Network, n: 4 },
+      { href: "/risk", label: "Risk Ranking", icon: ListOrdered, n: 5 },
+      { href: "/upgrade-priorities", label: "Upgrade Priorities", icon: Route, n: 6 },
+    ],
+  },
+  {
+    group: "Business & monitoring",
+    items: [
+      { href: "/financial", label: "Financial Exposure", icon: DollarSign },
+      { href: "/drift", label: "Drift Monitoring", icon: Activity },
+      { href: "/simulator", label: "What-If Simulator", icon: FlaskConical },
+      { href: "/evidence", label: "Evidence & Reports", icon: FileText },
+    ],
+  },
+  {
+    group: "Workspace",
+    items: [
+      { href: "/settings", label: "Settings", icon: Settings },
+      { href: "/brief", label: "Product Brief", icon: Briefcase },
+    ],
+  },
+];
+
+function Logo({ collapsed }: { collapsed: boolean }) {
+  return (
+    <Link href="/" className="flex items-center gap-2.5 px-1">
+      <div className="relative grid size-8 place-items-center rounded-lg border border-cyan/40 bg-gradient-to-br from-primary/30 to-cyan/20">
+        <Atom className="size-4.5 text-cyan" />
+      </div>
+      {!collapsed ? (
+        <div className="leading-tight">
+          <div className="text-[13px] font-bold tracking-[0.2em]">QUANTUM</div>
+          <div className="text-[10px] font-semibold tracking-[0.42em] text-cyan">NEXUS</div>
+        </div>
+      ) : null}
+    </Link>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const [me, setMe] = React.useState<Me | null>(null);
+  const [collapsed, setCollapsed] = React.useState(false);
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [analystOpen, setAnalystOpen] = React.useState(false);
+  const pathname = usePathname();
+  const router = useRouter();
+
+  const refresh = React.useCallback(async () => {
+    try {
+      const m = await api.get<Me>("/api/auth/me");
+      if (m.role === "supplier_user") {
+        router.replace("/portal");
+        return;
+      }
+      setMe(m);
+    } catch {
+      router.replace("/login");
+    }
+  }, [router]);
+
+  React.useEffect(() => {
+    let alive = true;
+    api.get<Me>("/api/auth/me").then(
+      (m) => {
+        if (!alive) return;
+        if (m.role === "supplier_user") router.replace("/portal");
+        else setMe(m);
+      },
+      () => router.replace("/login")
+    );
+    return () => {
+      alive = false;
+    };
+  }, [router]);
+
+  const switchWorkspace = async (id: number) => {
+    try {
+      await api.post("/api/auth/switch-workspace", { organisation_id: id });
+      toast.success("Workspace switched");
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload intentionally resets client state after a session/workspace change
+      window.location.assign("/");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not switch workspace");
+    }
+  };
+
+  const logout = async () => {
+    await api.post("/api/auth/logout");
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload intentionally resets client state after a session/workspace change
+    window.location.assign("/login");
+  };
+
+  if (!me) return <div className="grid min-h-screen place-items-center"><Loading label="Authenticating" /></div>;
+
+  const sidebar = (
+    <nav className="flex h-full flex-col">
+      <div className="flex h-16 items-center justify-between px-4">
+        <Logo collapsed={collapsed} />
+      </div>
+      <div className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
+        {NAV.map((g) => (
+          <div key={g.group}>
+            {!collapsed ? <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-3">{g.group}</div> : <div className="mx-2 mb-2 h-px bg-line" />}
+            <div className="space-y-0.5">
+              {g.items.map((it) => {
+                const active = it.href === "/" ? pathname === "/" : pathname.startsWith(it.href);
+                const Icon = it.icon;
+                return (
+                  <Link
+                    key={it.href}
+                    href={it.href}
+                    onClick={() => setMobileOpen(false)}
+                    title={collapsed ? it.label : undefined}
+                    className={cn(
+                      "group relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] transition-colors",
+                      active ? "bg-gradient-to-r from-primary/20 to-transparent text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink"
+                    )}
+                  >
+                    {active ? <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-cyan" /> : null}
+                    <Icon className={cn("size-4 shrink-0", active ? "text-cyan" : "text-ink-3 group-hover:text-ink-2")} />
+                    {!collapsed ? <span className="flex-1 truncate">{it.label}</span> : null}
+                    {!collapsed && "n" in it ? <span className="rounded border border-line px-1 font-mono text-[9px] text-ink-3">0{(it as { n: number }).n}</span> : null}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-line p-3">
+        <button onClick={() => setCollapsed((c) => !c)} className="hidden w-full items-center justify-center gap-2 rounded-lg py-1.5 text-xs text-ink-3 hover:bg-surface-2 hover:text-ink lg:flex">
+          {collapsed ? <ChevronRight className="size-4" /> : <><ChevronLeft className="size-4" /> Collapse</>}
+        </button>
+      </div>
+    </nav>
+  );
+
+  return (
+    <MeContext.Provider value={{ me, refresh }}>
+      <TooltipProvider>
+        <div className="flex min-h-screen">
+          <aside className={cn("sticky top-0 hidden h-screen shrink-0 border-r border-line bg-surface/60 backdrop-blur transition-[width] lg:block", collapsed ? "w-[68px]" : "w-60")}>{sidebar}</aside>
+          {mobileOpen ? (
+            <div className="fixed inset-0 z-40 lg:hidden">
+              <div className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} />
+              <aside className="absolute left-0 top-0 h-full w-64 border-r border-line bg-surface">{sidebar}</aside>
+            </div>
+          ) : null}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-bg/80 px-4 backdrop-blur md:px-6">
+              <button className="rounded-lg p-2 text-ink-2 hover:bg-surface-2 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
+                {mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}
+              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger className="flex items-center gap-2 rounded-lg border border-line bg-surface-2/60 px-3 py-1.5 text-left hover:bg-surface-2">
+                  <Building2 className="size-4 text-cyan" />
+                  <div className="leading-tight">
+                    <div className="text-[10px] uppercase tracking-wider text-ink-3">Workspace</div>
+                    <div className="max-w-[180px] truncate text-sm font-medium">{me.organisation?.name ?? "Select"}</div>
+                  </div>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuLabel>Switch workspace</DropdownMenuLabel>
+                  {me.workspaces.map((w) => (
+                    <DropdownMenuItem key={w.id} onSelect={() => switchWorkspace(w.id)}>
+                      <Building2 /> <span className="flex-1">{w.name}</span>
+                      {w.id === me.organisation?.id ? <span className="text-[10px] text-cyan">active</span> : null}
+                    </DropdownMenuItem>
+                  ))}
+                  {["consultant", "platform_admin"].includes(me.role) ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => router.push("/settings?tab=workspaces")}>
+                        <Briefcase /> Create customer workspace
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {me.organisation?.is_demo ? <span className="hidden rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-warning sm:inline">Demo data</span> : null}
+              <div className="flex-1" />
+              <button onClick={() => setAnalystOpen(true)} className="flex items-center gap-2 rounded-lg border border-cyan/30 bg-cyan/10 px-3 py-1.5 text-sm text-cyan hover:bg-cyan/20">
+                <Bot className="size-4" /> <span className="hidden sm:inline">AI Analyst</span>
+              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-2">
+                  <div className="grid size-8 place-items-center rounded-full bg-gradient-to-br from-primary to-cyan text-xs font-bold text-bg">
+                    {me.name.split(" ").map((p) => p[0]).slice(0, 2).join("")}
+                  </div>
+                  <div className="hidden text-left leading-tight md:block">
+                    <div className="text-sm font-medium">{me.name}</div>
+                    <div className="text-[11px] text-ink-3">{me.role_label}</div>
+                  </div>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuLabel>{me.email}</DropdownMenuLabel>
+                  <DropdownMenuItem onSelect={() => router.push("/settings")}><Settings /> Settings</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={logout}><LogOut /> Sign out</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </header>
+            <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 md:px-8">{children}</main>
+            <footer className="border-t border-line px-8 py-3 text-[11px] text-ink-3">
+              Quantum Nexus · Unisys CODE RED 2026 · PS-03 prototype. Models are configurable and documented; no quantum advantage is claimed. Not endorsed by Unisys.
+            </footer>
+          </div>
+        </div>
+        <AnalystPanel open={analystOpen} onOpenChange={setAnalystOpen} />
+      </TooltipProvider>
+    </MeContext.Provider>
+  );
+}

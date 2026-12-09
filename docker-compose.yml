@@ -1,0 +1,13 @@
+# Optional: PostgreSQL for local development (the app itself runs via scripts/start.sh).
+# Not exercised in the build environment used to produce this prototype.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus_dev_pw
+      POSTGRES_DB: quantum_nexus
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+volumes:
+  pgdata:

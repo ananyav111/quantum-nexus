@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@xyflow/react/dist/style.css";
+
+/* Quantum Nexus design tokens (dark command-centre theme) */
+@theme {
+  --color-bg: #080d18;
+  --color-surface: #101827;
+  --color-surface-2: #172235;
+  --color-surface-3: #1e2b42;
+  --color-line: #27364b;
+  --color-line-soft: #1d2a3d;
+  --color-primary: #3b82f6;
+  --color-cyan: #22d3ee;
+  --color-critical: #ef4444;
+  --color-warning: #f59e0b;
+  --color-verified: #22c55e;
+  --color-unknown: #64748b;
+  --color-ink: #f8fafc;
+  --color-ink-2: #94a3b8;
+  --color-ink-3: #64748b;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --radius-card: 14px;
+}
+
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-image:
+    radial-gradient(1200px 600px at 85% -10%, rgba(34, 211, 238, 0.06), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(59, 130, 246, 0.06), transparent 60%);
+  background-attachment: fixed;
+}
+
+::selection {
+  background: rgba(34, 211, 238, 0.3);
+}
+
+/* Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #27364b transparent;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.grid-bg {
+  background-image:
+    linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* React Flow dark adjustments */
+.react-flow {
+  --xy-background-color: transparent;
+  --xy-edge-stroke-default: #2f4260;
+  --xy-controls-button-background-color-default: #172235;
+  --xy-controls-button-background-color-hover-default: #1e2b42;
+  --xy-controls-button-color-default: #f8fafc;
+  --xy-controls-button-border-color-default: #27364b;
+  --xy-minimap-background-color-default: #101827;
+}
+.react-flow__attribution {
+  background: transparent !important;
+  color: #475569 !important;
+}
+.react-flow__attribution a {
+  color: #475569 !important;
+}
+
+/* Recharts text */
+.recharts-text {
+  fill: #94a3b8;
+  font-size: 11px;
+}
+.recharts-cartesian-grid line {
+  stroke: #1d2a3d;
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+  100% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+}
+.pulse-critical {
+  animation: pulse-ring 1.8s ease-out infinite;
+}
