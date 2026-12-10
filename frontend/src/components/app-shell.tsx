@@ -7,7 +7,8 @@ import {
   Activity, Atom, Bot, Briefcase, Building2, ChevronDown, ChevronLeft, ChevronRight, DollarSign, FileText, FlaskConical, Gauge, Hourglass,
   LayoutDashboard,
   FileSearch,
-  BrainCircuit, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, SlidersHorizontal, X,
+  BrainCircuit,
+  Mic, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, SlidersHorizontal, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -16,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown";
 import { AnalystPanel } from "@/components/analyst-panel";
+import { FloatingVoiceLauncher } from "@/components/floating-voice-launcher";
 import { useUxMode } from "@/components/glossary-tip";
 import { Loading } from "@/components/qn";
 
@@ -48,6 +50,7 @@ const NAV: { group: string; badge?: string; collapsible?: boolean; items: { href
       { href: "/network", label: "Network View", icon: Network, n: 4 },
       { href: "/risk", label: "Risk Ranking", icon: ListOrdered, n: 5 },
       { href: "/assistant", label: "AI Assistant", icon: BrainCircuit },
+      { href: "/voice", label: "Voice Assistant", icon: Mic },
     ],
   },
   {
@@ -319,6 +322,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         <AnalystPanel open={analystOpen} onOpenChange={setAnalystOpen} />
+        <FloatingVoiceLauncher />
       </TooltipProvider>
     </MeContext.Provider>
   );

@@ -34,6 +34,8 @@ export interface Me {
   role: string;
   role_label: string;
   preferred_ai_mode?: "beginner" | "analyst" | "executive";
+  preferred_language?: "en" | "hi" | "kn";
+  preferred_voice_enabled?: boolean;
   organisation: {
     id: number;
     name: string;
@@ -337,4 +339,58 @@ export interface GeneratedAiReport {
     citations: AiCitation[];
     tables: { title: string; rows: string[][] }[];
   };
+}
+
+export type VoiceLang = "en" | "hi" | "kn";
+
+export interface VoiceLanguageMeta {
+  code: VoiceLang;
+  label: string;
+  native_label: string;
+  bcp47: string;
+  tts_lang: string;
+  description: string;
+}
+
+export interface VoiceRouteEntry {
+  key: string;
+  route: string;
+  label: string;
+  authorized: boolean;
+  permission: string;
+}
+
+export interface VoiceStatusResponse {
+  languages: VoiceLanguageMeta[];
+  preferred_language: VoiceLang;
+  preferred_voice_enabled: boolean;
+  preferred_ai_mode: AiMode;
+  stt_providers: Record<string, { label: string; type: string; available?: boolean; note: string }>;
+  tts_providers: Record<string, { label: string; type: string; available?: boolean; note: string }>;
+  privacy: { raw_audio_stored: boolean; statement: string };
+  authorised_routes: VoiceRouteEntry[];
+  suggestions: Record<VoiceLang, string[]>;
+  ai_provider_status: AiStatus;
+}
+
+export interface VoiceCommandResponse extends AiAnswer {
+  command_type: "ai_query" | "navigate" | "sensitive_action" | "unrecognised_navigation";
+  transcript: string;
+  language: VoiceLang;
+  language_auto_detected: boolean;
+  spoken_text: string;
+  requires_confirmation: boolean;
+  channel: "voice" | "text";
+  navigation: {
+    authorized: boolean;
+    route: string | null;
+    route_key: string;
+    label: string;
+    permission: string;
+  } | null;
+  sensitive_action?: {
+    action_type: string;
+    summary: string;
+    executed: boolean;
+  } | null;
 }

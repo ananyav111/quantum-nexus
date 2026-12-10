@@ -241,6 +241,8 @@ def get_conversation(conv_id: int, principal: Principal = Depends(require("read"
                 "id": m.id,
                 "role": m.role,
                 "content": m.content,
+                "channel": getattr(m, "channel", "text") or "text",
+                "language": getattr(m, "language", "en") or "en",
                 "mode": m.mode,
                 "provider": m.provider,
                 "model": m.model,

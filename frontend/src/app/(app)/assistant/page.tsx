@@ -40,6 +40,8 @@ interface ConversationDetail {
     id: number;
     role: "user" | "assistant";
     content: string;
+    channel?: "voice" | "text";
+    language?: string;
     mode: AiMode;
     provider: string;
     model: string;
@@ -367,6 +369,9 @@ export default function AssistantPage() {
                 convDetail.messages.map((m) =>
                   m.role === "user" ? (
                     <div key={m.id} className="ml-auto max-w-2xl rounded-xl border border-cyan/30 bg-cyan/10 px-4 py-2.5 text-sm text-ink">
+                      {m.channel === "voice" ? (
+                        <div className="mb-1 text-[10px] font-medium text-cyan">Voice · {(m.language ?? "en").toUpperCase()}</div>
+                      ) : null}
                       {m.content}
                     </div>
                   ) : (

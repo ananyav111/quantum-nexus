@@ -76,6 +76,8 @@ def _me(db: Session, user: User, org_id: int | None) -> dict:
         "role": user.role,
         "role_label": ROLES.get(user.role, user.role),
         "preferred_ai_mode": getattr(user, "preferred_ai_mode", "beginner") or "beginner",
+        "preferred_language": getattr(user, "preferred_language", "en") or "en",
+        "preferred_voice_enabled": getattr(user, "preferred_voice_enabled", True),
         "organisation": {
             "id": active.id,
             "name": active.name,

@@ -65,6 +65,8 @@ class User(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     preferred_ai_mode: Mapped[str] = mapped_column(String(20), default="beginner", server_default="beginner", nullable=False)
+    preferred_language: Mapped[str] = mapped_column(String(10), default="en", server_default="en", nullable=False)
+    preferred_voice_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
 
 
 class UserOrgAccess(Base):
@@ -489,6 +491,8 @@ class AiMessage(TimestampMixin, Base):
     organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(20), nullable=False)  # user | assistant
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    channel: Mapped[str] = mapped_column(String(15), default="text", server_default="text", nullable=False)
+    language: Mapped[str] = mapped_column(String(10), default="en", server_default="en", nullable=False)
     mode: Mapped[str] = mapped_column(String(20), default="beginner")
     provider: Mapped[str] = mapped_column(String(40), default="deterministic")
     model: Mapped[str] = mapped_column(String(80), default="rag-grounded-v1")
