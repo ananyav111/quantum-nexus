@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..engines import discovery
 from ..engines.crypto import is_quantum_vulnerable, recommended_target
+from ..engines.industries import get_industry_template, is_allowed_category, valid_categories_for_org
 from ..models import (
     Assessment,
     Attestation,
@@ -26,6 +27,7 @@ from ..models import (
     Evidence,
     Invitation,
     MonitoringEvent,
+    Organisation,
     RiskAssessment,
     Supplier,
 )
@@ -63,9 +65,9 @@ class SupplierIn(BaseModel):
     @field_validator("category")
     @classmethod
     def _cat(cls, v):
-        if v not in CATEGORIES:
-            raise ValueError(f"category must be one of {CATEGORIES}")
-        return v
+        if not v or len(v) > 50 or not all(ch.isalnum() or ch == "_" for ch in v):
+            raise ValueError("category must be a valid slug (letters, digits, underscores)")
+        return v.lower()
 
     @field_validator("relationship_type")
     @classmethod
@@ -92,6 +94,9 @@ class SupplierPatch(BaseModel):
 
 
 def _create_supplier(db: Session, org_id: int, body: SupplierIn) -> Supplier:
+    org = db.get(Organisation, org_id)
+    if not is_allowed_category(body.category, org.industry_key if org else None, org.industry_config if org else None):
+        raise HTTPException(422, f"Unsupported category '{body.category}' for active industry")
     if db.scalar(select(Supplier).where(Supplier.organisation_id == org_id, func.lower(Supplier.name) == body.name.lower())):
         raise HTTPException(409, f"Supplier '{body.name}' already exists")
     s = Supplier(
@@ -151,7 +156,9 @@ def list_suppliers(
     valid_sorts = {"risk_score", "confidence_score", "name", "tier", "criticality", "readiness_score", "migration_progress", "last_assessed_at", "blast_radius"}
     key = sort if sort in valid_sorts else "risk_score"
     rows.sort(key=lambda r: (r[key] is None, r[key] or 0) if key != "name" else r["name"].lower(), reverse=order == "desc")
-    return {"items": rows, "total": len(rows), "metrics": st.metrics, "categories": CATEGORIES}
+    org = db.get(Organisation, principal.organisation_id)
+    cat_meta = valid_categories_for_org(org.industry_key if org else None, org.industry_config if org else None)
+    return {"items": rows, "total": len(rows), "metrics": st.metrics, "categories": [c["key"] for c in cat_meta], "category_meta": cat_meta}
 
 
 @router.post("/suppliers", status_code=201)
@@ -168,8 +175,10 @@ def create_supplier(body: SupplierIn, request: Request, principal: Principal = D
 def update_supplier(supplier_id: int, body: SupplierPatch, request: Request, principal: Principal = Depends(require("supplier.write")), db: Session = Depends(get_db)):
     s = get_supplier(db, principal, supplier_id)
     data = body.model_dump(exclude_unset=True)
-    if "category" in data and data["category"] not in CATEGORIES:
-        raise HTTPException(422, "Invalid category")
+    if "category" in data:
+        org = db.get(Organisation, principal.organisation_id)
+        if not is_allowed_category(data["category"], org.industry_key if org else None, org.industry_config if org else None):
+            raise HTTPException(422, "Invalid category")
     if "authorised_scan_targets" in data:
         data["authorised_scan_targets"] = [t.strip().lower() for t in data["authorised_scan_targets"] if t.strip()][:50]
     for k, v in data.items():
@@ -355,12 +364,21 @@ def passport(supplier_id: int, principal: Principal = Depends(require("read")), 
     services = []
     if sc.blast:
         services = [{"id": n, "name": st.snap.nodes[n].name, "criticality": st.snap.nodes[n].criticality} for n in sc.blast.affected_services]
+    org = db.get(Organisation, principal.organisation_id)
+    ind = get_industry_template(org.industry_key if org else None, org.industry_config if org else None)
     return {
         "supplier": supplier_row(s, sc),
         "entity_id": ent.id if ent else None,
         "authorised_scan_targets": s.authorised_scan_targets,
         "score": score_detail(sc, st.snap.nodes),
         "business_services": services,
+        "industry_context": {
+            "industry_key": ind["key"],
+            "industry_label": ind["label"],
+            "criticality_meaning": ind["criticality_scale"].get(str(s.criticality), ""),
+            "impact_explanation": ind["impact_explanation"],
+            "hndl_focus": ind["hndl_focus"],
+        },
         "dependencies": {"upstream": deps_up, "downstream": deps_down},
         "assets": [asset_row(a, s.name) for a in assets],
         "algorithm_breakdown": alg_breakdown,

@@ -3,18 +3,21 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..engines import defaults as D
-from ..models import AuditLog, Entity, MarketEntry, Organisation, OrgSettings, User, UserOrgAccess
-from ..security import ROLES, Principal, audit, hash_password, require
+from ..engines.industries import INDUSTRIES, STARTER_BLUEPRINTS, get_industry_template, resolve_industry_key
+from ..models import AuditLog, Dependency, Entity, MarketEntry, Organisation, OrgSettings, User, UserOrgAccess
+from ..security import ROLES, Principal, audit, create_access_token, get_principal, hash_password, require
 from ..serializers import iso
 from ..services import pipeline
 from ..services.snapshot import effective_config, get_org_settings
+from .auth import _me, _set_cookie
+from .industries import active_industry_payload
 
 router = APIRouter(prefix="/api", tags=["admin"])
 
@@ -22,7 +25,17 @@ router = APIRouter(prefix="/api", tags=["admin"])
 class WorkspaceIn(BaseModel):
     name: str = Field(min_length=3, max_length=200)
     industry: str = Field(default="Financial Services", max_length=100)
+    industry_key: str | None = Field(default=None, max_length=60)
     region: str = Field(default="Global", max_length=100)
+
+
+class WorkspaceInitIn(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+    industry_key: str = Field(min_length=2, max_length=60)
+    custom_label: str | None = Field(default=None, max_length=120)
+    size_band: str = Field(default="", max_length=40)
+    region: str = Field(default="Global", max_length=100)
+    description: str = Field(default="", max_length=2000)
 
 
 @router.get("/workspaces")
@@ -33,7 +46,7 @@ def workspaces(principal: Principal = Depends(require("read")), db: Session = De
     out = []
     for o in db.scalars(select(Organisation).where(Organisation.id.in_(ids)).order_by(Organisation.id)):
         st = pipeline.get_state(db, o.id)
-        out.append({"id": o.id, "name": o.name, "industry": o.industry, "region": o.region, "is_demo": o.is_demo,
+        out.append({"id": o.id, "name": o.name, "industry": o.industry, "industry_key": o.industry_key, "region": o.region, "is_demo": o.is_demo,
                     "suppliers": st.metrics["total_suppliers"], "assessed": st.metrics["assessed_suppliers"], "avg_risk": st.metrics["avg_risk"],
                     "created_at": iso(o.created_at), "active": o.id == principal.organisation_id})
     return out
@@ -43,7 +56,10 @@ def workspaces(principal: Principal = Depends(require("read")), db: Session = De
 def create_workspace(body: WorkspaceIn, request: Request, principal: Principal = Depends(require("workspace.create")), db: Session = Depends(get_db)):
     if db.scalar(select(Organisation).where(func.lower(Organisation.name) == body.name.lower())):
         raise HTTPException(409, "A workspace with this name already exists")
-    org = Organisation(name=body.name, industry=body.industry, region=body.region)
+    key = resolve_industry_key(body.industry_key or body.industry)
+    cfg = {"custom_label": body.industry.strip()} if key == "custom" and body.industry.strip() and body.industry.strip().lower() != "custom" else {}
+    tpl = get_industry_template(key, cfg)
+    org = Organisation(name=body.name, industry=tpl["label"] if body.industry_key else body.industry, industry_key=key, industry_config=cfg, region=body.region)
     db.add(org)
     db.flush()
     db.add(OrgSettings(organisation_id=org.id, risk_weights={}, confidence_config={}, lifetime_scenario={}, monitoring_schedule={}, financial_defaults={}, blast_config={}))
@@ -53,6 +69,81 @@ def create_workspace(body: WorkspaceIn, request: Request, principal: Principal =
     audit(db, principal, "workspace.create", "organisation", org.id, body.model_dump(), request, organisation_id=org.id)
     db.commit()
     return {"id": org.id, "name": org.name}
+
+
+@router.post("/workspaces/initialize", status_code=201)
+def initialize_workspace(body: WorkspaceInitIn, request: Request, response: Response, principal: Principal = Depends(get_principal), db: Session = Depends(get_db)):
+    if principal.role == "supplier_user":
+        raise HTTPException(403, "Supplier portal users cannot create organisation workspaces")
+    # Any authenticated internal user without a workspace may initialize their first workspace;
+    # users with an existing workspace require workspace.create or settings.write.
+    if principal.organisation_id is not None and not (principal.can("workspace.create") or principal.can("settings.write")):
+        raise HTTPException(403, "Insufficient permissions to create an additional workspace")
+    clean_name = body.name.strip()
+    if len(clean_name) < 2:
+        raise HTTPException(422, "Organisation name must be at least 2 characters")
+    if db.scalar(select(Organisation).where(func.lower(Organisation.name) == clean_name.lower())):
+        raise HTTPException(409, f"An organisation named '{clean_name}' already exists")
+
+    key = body.industry_key if body.industry_key in INDUSTRIES else resolve_industry_key(body.industry_key)
+    if body.industry_key not in INDUSTRIES and key == "custom" and body.industry_key != "custom":
+        raise HTTPException(422, f"Unknown industry_key '{body.industry_key}'")
+    cfg = {}
+    if key == "custom" and body.custom_label and body.custom_label.strip():
+        cfg["custom_label"] = body.custom_label.strip()
+    tpl = get_industry_template(key, cfg)
+
+    org = Organisation(
+        name=clean_name,
+        industry=tpl["label"],
+        industry_key=key,
+        industry_config=cfg,
+        region=body.region.strip() or "Global",
+        size_band=body.size_band.strip(),
+        description=body.description.strip(),
+        onboarding_completed=True,
+        is_demo=False,
+    )
+    db.add(org)
+    db.flush()
+    db.add(OrgSettings(organisation_id=org.id, risk_weights={}, confidence_config={}, lifetime_scenario={}, monitoring_schedule={}, financial_defaults={}, blast_config={}))
+
+    org_node = Entity(organisation_id=org.id, name=org.name, entity_type="organisation", criticality=5)
+    db.add(org_node)
+    db.flush()
+
+    blueprint = STARTER_BLUEPRINTS.get(key, STARTER_BLUEPRINTS["custom"])
+    svc_nodes: dict[str, Entity] = {}
+    for svc_name, crit in blueprint.get("services", []):
+        node = Entity(organisation_id=org.id, name=svc_name, entity_type="business_service", criticality=crit)
+        db.add(node)
+        db.flush()
+        svc_nodes[svc_name] = node
+        db.add(Dependency(organisation_id=org.id, source_entity_id=node.id, target_entity_id=org_node.id, relationship_type="depends_on", strength=1.0, criticality=5))
+
+    for app_name, crit, targets in blueprint.get("apps", []):
+        app_node = Entity(organisation_id=org.id, name=app_name, entity_type="application", criticality=crit)
+        db.add(app_node)
+        db.flush()
+        for tname in targets:
+            tgt = svc_nodes.get(tname)
+            if tgt:
+                db.add(Dependency(organisation_id=org.id, source_entity_id=app_node.id, target_entity_id=tgt.id, relationship_type="depends_on", strength=0.85, criticality=tgt.criticality))
+
+    prev_org_id = principal.user.organisation_id
+    if prev_org_id and prev_org_id != org.id:
+        if not db.scalar(select(UserOrgAccess).where(UserOrgAccess.user_id == principal.user.id, UserOrgAccess.organisation_id == prev_org_id)):
+            db.add(UserOrgAccess(user_id=principal.user.id, organisation_id=prev_org_id))
+    if not db.scalar(select(UserOrgAccess).where(UserOrgAccess.user_id == principal.user.id, UserOrgAccess.organisation_id == org.id)):
+        db.add(UserOrgAccess(user_id=principal.user.id, organisation_id=org.id))
+    principal.user.organisation_id = org.id
+
+    token = create_access_token(principal.user, org.id)
+    _set_cookie(response, token)
+    audit(db, principal, "workspace.initialize", "organisation", org.id, {"industry_key": key, "name": org.name, "size_band": org.size_band}, request, organisation_id=org.id)
+    db.commit()
+    pipeline.recompute(db, org.id, emit_events=False)
+    return {"user": _me(db, principal.user, org.id), "token": token, "industry_profile": active_industry_payload(org)}
 
 
 class ServiceIn(BaseModel):

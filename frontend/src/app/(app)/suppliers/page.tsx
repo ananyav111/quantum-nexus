@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, Download, FileUp, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, download, useApi } from "@/lib/api";
-import type { Metrics, SupplierRow } from "@/lib/types";
+import type { IndustryCategoryMeta, Metrics, SupplierRow } from "@/lib/types";
 import { CONF_COLORS, STATUS_META, cn, fmt } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -14,7 +14,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ConfidenceBadge, CritDots, DemoBanner, Empty, ErrorState, Loading, PageHeader, RiskBadge, ScoreBar, StatCard, StatusBadge, TierBadge } from "@/components/qn";
 
-interface ListResp { items: SupplierRow[]; total: number; metrics: Metrics; categories: string[] }
+interface ListResp { items: SupplierRow[]; total: number; metrics: Metrics; categories: string[]; category_meta?: IndustryCategoryMeta[] }
 interface ImportResp {
   created: number;
   skipped: { row: number; name: string; reason: string }[];
@@ -172,17 +172,27 @@ export default function SuppliersPage() {
         </div>
       ) : null}
 
-      <AddSupplierDialog open={addOpen} onOpenChange={setAddOpen} categories={data?.categories ?? []} onCreated={(id) => { reload(); router.push(`/suppliers/${id}`); }} />
+      <AddSupplierDialog open={addOpen} onOpenChange={setAddOpen} categories={data?.categories ?? []} categoryMeta={data?.category_meta ?? []} onCreated={(id) => { reload(); router.push(`/suppliers/${id}`); }} />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} onDone={reload} />
     </div>
   );
 }
 
-function AddSupplierDialog({ open, onOpenChange, categories, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; categories: string[]; onCreated: (id: number) => void }) {
+function AddSupplierDialog({ open, onOpenChange, categories, categoryMeta, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; categories: string[]; categoryMeta: IndustryCategoryMeta[]; onCreated: (id: number) => void }) {
   const { data: entities } = useApi<{ id: number; name: string; entity_type: string }[]>(open ? "/api/entities" : null);
   const [f, setF] = React.useState({ name: "", industry: "Technology", category: "software_vendor", tier: 1, criticality: 3, country: "", contact_email: "", internet_exposed: false, data_sensitivity: "confidential", data_lifetime_years: 5, migration_years_estimate: 2, migration_target_date: "", provides_to: [] as number[], relationship_type: "supplies" });
   const [busy, setBusy] = React.useState(false);
   const set = (k: string, v: unknown) => setF((p) => ({ ...p, [k]: v }));
+  const selectedMeta = categoryMeta.find((c) => c.key === f.category);
+  const onCategoryChange = (key: string) => {
+    const meta = categoryMeta.find((c) => c.key === key);
+    setF((p) => ({
+      ...p,
+      category: key,
+      criticality: meta ? meta.default_criticality : p.criticality,
+      data_lifetime_years: meta ? meta.typical_lifetime_years : p.data_lifetime_years,
+    }));
+  };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -203,7 +213,13 @@ function AddSupplierDialog({ open, onOpenChange, categories, onCreated }: { open
         <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
           <Field label="Name *"><Input required minLength={2} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Industry"><Input value={f.industry} onChange={(e) => set("industry", e.target.value)} /></Field>
-          <Field label="Category"><Select className="w-full" value={f.category} onChange={(e) => set("category", e.target.value)}>{categories.map((c) => <option key={c} value={c}>{fmt.label(c)}</option>)}</Select></Field>
+          <Field label="Category" hint={selectedMeta?.impact_note}>
+            <Select className="w-full" value={f.category} onChange={(e) => onCategoryChange(e.target.value)}>
+              {categoryMeta.length
+                ? categoryMeta.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)
+                : categories.map((c) => <option key={c} value={c}>{fmt.label(c)}</option>)}
+            </Select>
+          </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Tier"><Select className="w-full" value={f.tier} onChange={(e) => set("tier", +e.target.value)}>{[1, 2, 3, 4, 5, 6].map((t) => <option key={t} value={t}>Tier {t}</option>)}</Select></Field>
             <Field label="Criticality"><Select className="w-full" value={f.criticality} onChange={(e) => set("criticality", +e.target.value)}>{[1, 2, 3, 4, 5].map((t) => <option key={t} value={t}>{t}</option>)}</Select></Field>

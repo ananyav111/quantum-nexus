@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..engines.industries import get_industry_template
 from ..models import Assessment, Attestation, CryptographicAsset, Evidence, MonitoringEvent, Organisation, Supplier
 from ..security import Principal, audit, require_supplier_user
 from ..seed_data import QUESTIONNAIRE
@@ -43,8 +44,11 @@ def portal_me(principal: Principal = Depends(require_supplier_user), db: Session
         {"id": e.id, "title": e.title, "description": e.description, "severity": e.severity, "status": e.status, "detected_at": iso(e.detected_at)}
         for e in db.scalars(select(MonitoringEvent).where(MonitoringEvent.supplier_id == s.id, MonitoringEvent.status != "resolved").order_by(MonitoringEvent.detected_at.desc()))
     ]
+    tpl = get_industry_template(org.industry_key if org else None, org.industry_config if org else None)
+    questions = list(QUESTIONNAIRE) + list(tpl.get("assessment_questions", []))
     return {
         "customer": org.name,
+        "customer_industry": tpl["label"],
         "supplier": {"id": s.id, "name": s.name, "industry": s.industry, "tier": s.tier, "migration_target_date": iso(s.migration_target_date),
                      "data_lifetime_years": s.data_lifetime_years, "next_assessment_at": iso(s.next_assessment_at), "is_demo": s.is_demo},
         "passport": {
@@ -55,7 +59,7 @@ def portal_me(principal: Principal = Depends(require_supplier_user), db: Session
         },
         "requested_actions": [a for a in sc.recommended_actions if "redundancy" not in a.lower()],
         "remediation_items": remediation,
-        "questionnaire": {"questions": QUESTIONNAIRE, "answers": q.answers if q else {}, "status": q.status if q else "not_started", "completeness": q.completeness if q else 0},
+        "questionnaire": {"questions": questions, "answers": q.answers if q else {}, "status": q.status if q else "not_started", "completeness": q.completeness if q else 0},
         "evidence": [evidence_row(e, s.name, now) for e in db.scalars(select(Evidence).where(Evidence.supplier_id == s.id).order_by(Evidence.issued_at.desc()))],
         "assets": [asset_row(a, s.name) for a in db.scalars(select(CryptographicAsset).where(CryptographicAsset.supplier_id == s.id).limit(300))],
         "attestations": [
@@ -76,7 +80,10 @@ class QuestionnaireIn(BaseModel):
 @router.post("/questionnaire")
 def save_questionnaire(body: QuestionnaireIn, request: Request, principal: Principal = Depends(require_supplier_user), db: Session = Depends(get_db)):
     s = _sup(db, principal)
-    keys = {q["key"]: q for q in QUESTIONNAIRE}
+    org = db.get(Organisation, s.organisation_id)
+    tpl = get_industry_template(org.industry_key if org else None, org.industry_config if org else None)
+    all_q = list(QUESTIONNAIRE) + list(tpl.get("assessment_questions", []))
+    keys = {q["key"]: q for q in all_q}
     clean: dict[str, Any] = {}
     for k, v in body.answers.items():
         if k not in keys:

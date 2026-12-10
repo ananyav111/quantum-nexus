@@ -2,119 +2,188 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Bot, Send, ShieldQuestion } from "lucide-react";
+import { ArrowUpRight, LoaderCircle, Send, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, useApi } from "@/lib/api";
+import type { AiAnswer, AiMode, AiProposedAction, AiStatus } from "@/lib/types";
 import { Sheet } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AiStructuredAnswer } from "@/components/ai-structured-answer";
+import { cn } from "@/lib/utils";
 
-interface Answer {
-  question: string;
-  intent: string;
-  answer: string;
-  references: { type: string; id: number; label: string; link: string }[];
-  proposed_actions: { label: string; endpoint: string; method: string; requires_approval: boolean; supplier_id?: number }[];
-  engine: string;
-  notice: string;
-}
+const MODES: { key: AiMode; label: string }[] = [
+  { key: "beginner", label: "Beginner" },
+  { key: "analyst", label: "Analyst" },
+  { key: "executive", label: "Executive" },
+];
 
 export function AnalystPanel({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { data: suggestions } = useApi<string[]>(open ? "/api/analyst/suggestions" : null);
+  const { data: aiStatus } = useApi<AiStatus>(open ? "/api/ai/status" : null);
+  const [selectedMode, setSelectedMode] = React.useState<AiMode | null>(null);
   const [q, setQ] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const [history, setHistory] = React.useState<Answer[]>([]);
-  const endRef = React.useRef<HTMLDivElement>(null);
+  const [history, setHistory] = React.useState<AiAnswer[]>([]);
+  const [feedbackMap, setFeedbackMap] = React.useState<Record<number, string>>({});
+
+  const mode: AiMode = selectedMode ?? aiStatus?.preferred_ai_mode ?? "beginner";
+
+  const changeMode = async (m: AiMode) => {
+    setSelectedMode(m);
+    try {
+      await api.put("/api/ai/preferences", { preferred_ai_mode: m });
+    } catch {
+      // non-fatal preference save
+    }
+  };
 
   const ask = async (question: string) => {
-    if (!question.trim()) return;
+    const clean = question.trim();
+    if (!clean || busy) return;
     setBusy(true);
     try {
-      const a = await api.post<Answer>("/api/analyst/ask", { question });
-      setHistory((h) => [...h, a]);
+      const convId = history[history.length - 1]?.conversation_id;
+      const r = await api.post<AiAnswer>("/api/ai/ask", { question: clean, mode, conversation_id: convId });
+      setHistory((prev) => [...prev, r]);
       setQ("");
-      setTimeout(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Analyst unavailable");
+      toast.error(e instanceof Error ? e.message : "Failed to answer");
     } finally {
       setBusy(false);
     }
   };
 
-  const approve = async (a: Answer["proposed_actions"][number]) => {
-    if (!window.confirm(`Approve action: ${a.label}?`)) return;
+  const runAction = async (a: AiProposedAction) => {
     try {
-      if (a.endpoint.endsWith("/invite")) {
-        const email = window.prompt("Supplier contact email for the invitation:");
-        if (!email) return;
-        const r = await api.post<{ accept_path: string }>(a.endpoint, { email });
-        toast.success(`Invitation created: ${window.location.origin}${r.accept_path}`);
-      } else {
-        await api.post(a.endpoint, {});
-        toast.success("Action completed");
-      }
+      if (a.method === "POST") await api.post(a.endpoint, {});
+      toast.success(`Executed: ${a.label}`);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Action failed");
+      toast.error(e instanceof Error ? e.message : "Failed");
+    }
+  };
+
+  const handleFeedback = async (msgId: number, val: "up" | "down") => {
+    try {
+      await api.post(`/api/ai/messages/${msgId}/feedback`, { feedback: val });
+      setFeedbackMap((p) => ({ ...p, [msgId]: val }));
+    } catch {
+      toast.error("Could not save feedback");
     }
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="AI Quantum Security Analyst" description="Answers are grounded in this workspace's records and cite them. Proposed actions require your approval." width="max-w-lg">
-      <div className="flex h-[calc(100vh-120px)] flex-col">
-        <div className="flex-1 space-y-4 overflow-y-auto pr-1">
-          {history.length === 0 ? (
-            <div className="rounded-xl border border-line bg-surface-2/50 p-4">
-              <div className="mb-3 flex items-center gap-2 text-sm font-medium"><ShieldQuestion className="size-4 text-cyan" /> Try asking</div>
-              <div className="flex flex-wrap gap-2">
-                {(suggestions ?? []).map((s) => (
-                  <button key={s} onClick={() => ask(s)} className="rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink-2 hover:border-cyan/40 hover:text-ink">
-                    {s}
-                  </button>
-                ))}
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Quantum Nexus AI"
+      description={
+        aiStatus
+          ? aiStatus.external_llm_available
+            ? `External LLM (${aiStatus.active_provider}) + RAG`
+            : "Deterministic Grounded RAG — workspace records & NIST/CISA/NSA standards"
+          : "Grounded in workspace & PQC standards"
+      }
+      width="max-w-2xl"
+    >
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-2/60 p-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="px-1.5 text-[11px] font-medium text-ink-2">Mode</span>
+            {MODES.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => changeMode(m.key)}
+                className={cn(
+                  "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                  mode === m.key ? "bg-cyan/15 text-cyan" : "text-ink-2 hover:text-ink"
+                )}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <Link
+            href="/assistant"
+            onClick={() => onOpenChange(false)}
+            className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-medium text-cyan hover:border-cyan/40"
+          >
+            Full view <ArrowUpRight className="size-3" />
+          </Link>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-ink-3">
+            <Sparkles className="size-3 text-cyan" /> Suggested queries
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(suggestions ?? []).slice(0, 5).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => ask(s)}
+                className="rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-left text-xs text-ink-2 transition-colors hover:border-cyan/40 hover:text-ink"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-3 overflow-y-auto py-1">
+          {!history.length ? (
+            <div className="rounded-xl border border-dashed border-line p-4 text-xs text-ink-2">
+              Ask about quantum readiness, NIST FIPS 203/204/205 standards, RSA/ECC exposure, supplier risk drivers, or missing evidence. Facts are strictly separated from assumptions.
+            </div>
+          ) : (
+            history.map((item, idx) => (
+              <div key={idx} className="space-y-2 rounded-xl border border-line bg-surface/90 p-3.5">
+                <div className="border-b border-line-soft pb-2 text-xs font-medium text-ink">
+                  {item.question}
+                </div>
+                <AiStructuredAnswer
+                  answer={item.answer}
+                  mode={item.mode}
+                  provider={item.provider}
+                  model={item.model}
+                  usedFallback={item.used_fallback}
+                  fallbackReason={item.fallback_reason}
+                  facts={item.facts}
+                  assumptions={item.assumptions}
+                  recommendations={item.recommendations}
+                  missingInfo={item.missing_info}
+                  learnMore={item.learn_more}
+                  citations={item.citations}
+                  references={item.references}
+                  proposedActions={item.proposed_actions}
+                  notice={item.notice}
+                  messageId={item.message_id}
+                  feedback={item.message_id ? feedbackMap[item.message_id] ?? "" : ""}
+                  onFeedback={handleFeedback}
+                  onRunAction={runAction}
+                  onNavigate={() => onOpenChange(false)}
+                />
               </div>
+            ))
+          )}
+          {busy ? (
+            <div className="flex items-center gap-2 rounded-xl border border-line bg-surface p-3 text-xs text-ink-2">
+              <LoaderCircle className="size-4 animate-spin text-cyan" /> Retrieving workspace records &amp; authoritative PQC sources…
             </div>
           ) : null}
-          {history.map((h, i) => (
-            <div key={i} className="space-y-2">
-              <div className="ml-auto w-fit max-w-[85%] rounded-xl rounded-br-sm bg-primary/20 px-3 py-2 text-sm">{h.question}</div>
-              <div className="rounded-xl rounded-bl-sm border border-line bg-surface-2/60 p-3">
-                <div className="mb-2 flex items-center gap-2 text-[11px] text-ink-3"><Bot className="size-3.5 text-cyan" /> {h.engine} · intent: {h.intent}</div>
-                <div className="whitespace-pre-line text-sm leading-relaxed">{h.answer}</div>
-                {h.references.length ? (
-                  <div className="mt-3 border-t border-line pt-2">
-                    <div className="mb-1 text-[10px] uppercase tracking-wider text-ink-3">Sources (platform records)</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {h.references.map((r, j) => (
-                        <Link key={j} href={r.link} onClick={() => onOpenChange(false)} className="rounded border border-line px-2 py-0.5 text-[11px] text-cyan hover:bg-surface-3">
-                          [{j + 1}] {r.label}
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-                {h.proposed_actions.length ? (
-                  <div className="mt-3 space-y-1.5 border-t border-line pt-2">
-                    <div className="text-[10px] uppercase tracking-wider text-ink-3">Proposed actions — human approval required</div>
-                    {h.proposed_actions.map((a, j) => (
-                      <Button key={j} size="sm" variant="cyan" onClick={() => approve(a)}>Review & approve: {a.label}</Button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          ))}
-          <div ref={endRef} />
         </div>
+
         <form
-          className="mt-3 flex gap-2 border-t border-line pt-3"
           onSubmit={(e) => {
             e.preventDefault();
             ask(q);
           }}
+          className="flex gap-2 border-t border-line pt-3"
         >
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask about suppliers, evidence, risk, migration…" maxLength={500} />
-          <Button type="submit" disabled={busy || !q.trim()} size="icon" aria-label="Ask">
-            <Send />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask in plain English or name a supplier…" disabled={busy} />
+          <Button type="submit" disabled={busy || !q.trim()} aria-label="Ask AI Assistant">
+            <Send className="size-4" />
           </Button>
         </form>
       </div>

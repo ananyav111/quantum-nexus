@@ -212,7 +212,7 @@ def add_supplier_entity(db: Session, org: Organisation, sup: Supplier) -> Entity
 
 def seed_apex(db: Session) -> Organisation:
     rng = random.Random(20260303)
-    org = Organisation(name="Apex National Bank", industry="Banking & Financial Services", region="Multi-region", criticality="critical_infrastructure", is_demo=True)
+    org = Organisation(name="Apex National Bank", industry="Banking & Financial Services", industry_key="banking_finance", region="Multi-region", criticality="critical_infrastructure", is_demo=True)
     db.add(org)
     db.flush()
     db.add(OrgSettings(organisation_id=org.id, risk_weights={}, confidence_config={}, lifetime_scenario={}, monitoring_schedule={}, financial_defaults={}, blast_config={}))
@@ -446,7 +446,7 @@ def seed_apex(db: Session) -> Organisation:
 def seed_meridian(db: Session) -> Organisation:
     """Small second workspace used to demonstrate organisation-level isolation and consultant workspaces."""
     rng = random.Random(77)
-    org = Organisation(name="Meridian Health Trust", industry="Healthcare", region="United Kingdom", criticality="critical_infrastructure", is_demo=True)
+    org = Organisation(name="Meridian Health Trust", industry="Healthcare", industry_key="healthcare", region="United Kingdom", criticality="critical_infrastructure", is_demo=True)
     db.add(org)
     db.flush()
     db.add(OrgSettings(organisation_id=org.id, risk_weights={}, confidence_config={}, lifetime_scenario={}, monitoring_schedule={}, financial_defaults={}, blast_config={}))
@@ -517,7 +517,8 @@ def run(reset_first: bool = True) -> dict:
         pw = hash_password(SD.DEMO_PASSWORD)
         consultant = User(name="Ravi Menon", email="consultant@nexus.demo", password_hash=pw, role="consultant", organisation_id=apex.id)
         admin = User(name="Platform Admin", email="platform@nexus.demo", password_hash=pw, role="platform_admin", organisation_id=apex.id)
-        db.add_all([consultant, admin])
+        new_user = User(name="Alex Morgan", email="newuser@nexus.demo", password_hash=pw, role="org_admin", organisation_id=None)
+        db.add_all([consultant, admin, new_user])
         db.flush()
         db.add(UserOrgAccess(user_id=consultant.id, organisation_id=meridian.id))
         db.commit()

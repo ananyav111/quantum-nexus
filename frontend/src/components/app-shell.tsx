@@ -5,7 +5,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity, Atom, Bot, Briefcase, Building2, ChevronDown, ChevronLeft, ChevronRight, DollarSign, FileText, FlaskConical, Gauge, Hourglass,
-  LayoutDashboard, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, SlidersHorizontal, X,
+  LayoutDashboard,
+  FileSearch,
+  BrainCircuit, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, SlidersHorizontal, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -30,6 +32,7 @@ const NAV: { group: string; badge?: string; collapsible?: boolean; items: { href
     items: [
       { href: "/suppliers", label: "Partner Readiness", icon: ShieldCheck, n: 1 },
       { href: "/evidence", label: "Evidence & Discovery", icon: FileText },
+      { href: "/documents", label: "Document Intelligence", icon: FileSearch },
     ],
   },
   {
@@ -44,6 +47,7 @@ const NAV: { group: string; badge?: string; collapsible?: boolean; items: { href
     items: [
       { href: "/network", label: "Network View", icon: Network, n: 4 },
       { href: "/risk", label: "Risk Ranking", icon: ListOrdered, n: 5 },
+      { href: "/assistant", label: "AI Assistant", icon: BrainCircuit },
     ],
   },
   {
@@ -101,6 +105,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         router.replace("/portal");
         return;
       }
+      if (!m.organisation) {
+        router.replace("/welcome");
+        return;
+      }
       setMe(m);
     } catch {
       router.replace("/login");
@@ -113,6 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       (m) => {
         if (!alive) return;
         if (m.role === "supplier_user") router.replace("/portal");
+        else if (!m.organisation) router.replace("/welcome");
         else setMe(m);
       },
       () => router.replace("/login")
@@ -139,7 +148,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.location.assign("/login");
   };
 
-  if (!me) return <div className="grid min-h-screen place-items-center"><Loading label="Authenticating" /></div>;
+  const enterDemo = async () => {
+    try {
+      await api.post("/api/auth/enter-demo");
+      toast.success("Entered demonstration workspace (Apex National Bank · DEMO DATA)");
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload intentionally resets client state after a session/workspace change
+      window.location.assign("/");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not enter demonstration workspace");
+    }
+  };
+
+  if (!me || !me.organisation) return <div className="grid min-h-screen place-items-center"><Loading label="Loading workspace" /></div>;
 
   const sidebar = (
     <nav className="flex h-full flex-col">
@@ -245,13 +265,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       {w.id === me.organisation?.id ? <span className="text-[10px] text-cyan">active</span> : null}
                     </DropdownMenuItem>
                   ))}
-                  {["consultant", "platform_admin"].includes(me.role) ? (
+                  {["consultant", "platform_admin", "org_admin", "ciso"].includes(me.role) ? (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem onSelect={() => router.push("/settings?tab=workspaces")}>
-                        <Briefcase /> Create customer workspace
+                      <DropdownMenuItem onSelect={() => router.push("/welcome?mode=new")}>
+                        <Briefcase /> Set up new organisation
                       </DropdownMenuItem>
                     </>
+                  ) : null}
+                  {me.has_demo && !me.organisation?.is_demo ? (
+                    <DropdownMenuItem onSelect={enterDemo}>
+                      <FlaskConical /> Explore demo (Apex Bank)
+                    </DropdownMenuItem>
                   ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>

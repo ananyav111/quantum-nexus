@@ -47,6 +47,7 @@ interface Passport {
   attestations: { id: number; scope: string; algorithm: string; issued_at: string; expires_at: string; revoked: boolean; disclosed_claims: Record<string, unknown>; undisclosed_count: number }[];
   questionnaire: { answers: Record<string, unknown>; completeness: number; status: string; submitted_at: string | null } | null;
   timeline: { date: string; label: string; kind: string }[];
+  industry_context?: { industry_key: string; industry_label: string; criticality_meaning: string; impact_explanation: string; hndl_focus: string };
   data_notice: string;
 }
 interface Dep { id: number; entity_id: number; name: string; entity_type: string; supplier_id: number | null; relationship_type: string; strength: number; redundant: boolean }
@@ -115,7 +116,10 @@ export default function PassportPage() {
               <Badge>{fmt.label(s.category)}</Badge>
               <Badge>{s.industry}</Badge>
               {s.country ? <Badge>{s.country}</Badge> : null}
-              <span className="flex items-center gap-1.5 text-xs text-ink-2">Criticality <CritDots value={s.criticality} /></span>
+              <span className="flex items-center gap-1.5 text-xs text-ink-2" title={data.industry_context?.criticality_meaning}>
+                Criticality <CritDots value={s.criticality} />
+                {data.industry_context?.criticality_meaning ? <span className="hidden text-[11px] text-ink-3 xl:inline">({data.industry_context.criticality_meaning.split("—")[0].trim()})</span> : null}
+              </span>
               <StatusBadge status={sc.status} />
             </div>
           </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { AiReportsPanel } from "@/components/ai-reports-panel";
+
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -212,6 +214,7 @@ function ReportsTab({ suppliers }: { suppliers: { id: number; name: string }[] }
           </div>
         ))}
       </div>
+      <AiReportsPanel />
     </div>
   );
 }

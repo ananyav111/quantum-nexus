@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
-import { Briefcase, Building2, RotateCcw, Save, Scale, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import { Briefcase, Building2, Globe2, RotateCcw, Save, Scale, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, useApi } from "@/lib/api";
 import { fmt } from "@/lib/utils";
 import { useMe } from "@/components/app-shell";
+import { IndustryTab } from "@/components/industry-settings";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Field, Input, Select } from "@/components/ui/input";
@@ -34,12 +35,14 @@ export default function SettingsPage() {
       <Tabs defaultValue={sp.get("tab") ?? "model"}>
         <TabsList className="flex-wrap">
           <TabsTrigger value="model"><SlidersHorizontal /> Model configuration</TabsTrigger>
-          <TabsTrigger value="users"><Users /> Users & roles</TabsTrigger>
+          <TabsTrigger value="industry"><Globe2 /> Industry &amp; templates</TabsTrigger>
+          <TabsTrigger value="users"><Users /> Users &amp; roles</TabsTrigger>
           <TabsTrigger value="workspaces"><Building2 /> Workspaces</TabsTrigger>
           <TabsTrigger value="market"><Scale /> Market comparison</TabsTrigger>
           <TabsTrigger value="security"><ShieldCheck /> Security</TabsTrigger>
         </TabsList>
         <TabsContent value="model"><ModelTab /></TabsContent>
+        <TabsContent value="industry"><IndustryTab /></TabsContent>
         <TabsContent value="users"><UsersTab /></TabsContent>
         <TabsContent value="workspaces"><WorkspacesTab /></TabsContent>
         <TabsContent value="market"><MarketTab /></TabsContent>
@@ -181,8 +184,9 @@ function UsersTab() {
 
 function WorkspacesTab() {
   const { me } = useMe();
-  const { data, error, reload } = useApi<{ id: number; name: string; industry: string; region: string; is_demo: boolean; suppliers: number; assessed: number; avg_risk: number; created_at: string; active: boolean }[]>("/api/workspaces");
-  const [f, setF] = React.useState({ name: "", industry: "Financial Services", region: "Global" });
+  const { data, error, reload } = useApi<{ id: number; name: string; industry: string; industry_key?: string; region: string; is_demo: boolean; suppliers: number; assessed: number; avg_risk: number; created_at: string; active: boolean }[]>("/api/workspaces");
+  const { data: indData } = useApi<{ templates: { key: string; label: string }[] }>("/api/industries");
+  const [f, setF] = React.useState({ name: "", industry: "Banking & Financial Services", industry_key: "banking_finance", region: "Global" });
   const canCreate = me && ["consultant", "platform_admin"].includes(me.role);
   if (error) return <ErrorState error={error} retry={reload} />;
   if (!data) return <Loading />;
@@ -217,7 +221,35 @@ function WorkspacesTab() {
       <Section title="Create customer workspace" description="Consultants assess customer environments in isolated workspaces">
         <form onSubmit={create} className="space-y-3">
           <Field label="Organisation name"><Input required minLength={3} value={f.name} disabled={!canCreate} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-          <Field label="Industry"><Input value={f.industry} disabled={!canCreate} onChange={(e) => setF({ ...f, industry: e.target.value })} /></Field>
+          <Field label="Industry template">
+            <Select
+              className="w-full"
+              value={f.industry_key}
+              disabled={!canCreate}
+              onChange={(e) => {
+                const k = e.target.value;
+                const found = indData?.templates.find((t) => t.key === k);
+                setF({ ...f, industry_key: k, industry: found?.label ?? f.industry });
+              }}
+            >
+              {(indData?.templates ?? [
+                { key: "banking_finance", label: "Banking & Financial Services" },
+                { key: "healthcare", label: "Healthcare" },
+                { key: "aerospace", label: "Aerospace" },
+                { key: "defence", label: "Defence" },
+                { key: "pharmaceuticals", label: "Pharmaceuticals" },
+                { key: "telecommunications", label: "Telecommunications" },
+                { key: "manufacturing", label: "Manufacturing" },
+                { key: "energy", label: "Energy & Utilities" },
+                { key: "logistics", label: "Logistics & Supply Chain" },
+                { key: "government", label: "Government & Public Sector" },
+                { key: "custom", label: "Custom Industry" },
+              ]).map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </Select>
+          </Field>
+          {f.industry_key === "custom" ? (
+            <Field label="Custom industry label"><Input value={f.industry} disabled={!canCreate} onChange={(e) => setF({ ...f, industry: e.target.value })} /></Field>
+          ) : null}
           <Field label="Region"><Input value={f.region} disabled={!canCreate} onChange={(e) => setF({ ...f, region: e.target.value })} /></Field>
           <Button className="w-full" type="submit" disabled={!canCreate}><Briefcase /> Create & open workspace</Button>
           {!canCreate ? <p className="text-[11px] text-ink-3">Sign in as consultant@nexus.demo to create workspaces.</p> : <p className="text-[11px] text-ink-3">Next step: import a supplier CSV — coverage, risk distribution and next actions appear immediately.</p>}

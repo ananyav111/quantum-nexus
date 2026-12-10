@@ -5,7 +5,7 @@ import { Area, AreaChart, CartesianGrid, Legend, Line, LineChart, ResponsiveCont
 import { Activity, AlertTriangle, ArrowRight, Boxes, DollarSign, FileDown, Gauge, Layers, RefreshCw, ShieldAlert, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, download, useApi } from "@/lib/api";
-import type { EventRow, Factor, Metrics, SupplierRow } from "@/lib/types";
+import type { EventRow, Factor, IndustryProfile, Metrics, SupplierRow } from "@/lib/types";
 import { CONF_COLORS, RISK_COLORS, SEVERITY_COLORS, STATUS_META, TIER_SEQ, fmt } from "@/lib/utils";
 import { describeConfidence, describeRisk } from "@/lib/glossary";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { BarList, ChartTooltip, CritDots, DemoBanner, ErrorState, Loading, PageH
 interface Overview {
   organisation: string;
   is_demo: boolean;
+  industry_profile?: IndustryProfile;
   metrics: Metrics;
   financial_exposure: { planned: number; reactive: number; delayed: number; currency: string };
   top_risky: (SupplierRow & { top_factors: Factor[] })[];
@@ -64,6 +65,22 @@ export default function OverviewPage() {
       />
       <DemoBanner show={data.is_demo} />
 
+      {data.industry_profile ? (
+        <div className="mb-4 flex flex-col gap-2 rounded-xl border border-line bg-surface/70 px-4 py-3 text-xs md:flex-row md:items-center md:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold uppercase tracking-wider text-cyan">Industry profile: {data.industry_profile.label}</span>
+              <span className="text-ink-3">·</span>
+              <span className="text-ink-2">{data.industry_profile.hndl_focus}</span>
+            </div>
+            <p className="mt-1 text-ink-2">{data.industry_profile.impact_explanation}</p>
+          </div>
+          <Link href="/settings?tab=industry" className="shrink-0 text-xs font-medium text-cyan hover:underline">
+            Configure industry →
+          </Link>
+        </div>
+      ) : null}
+
       <RoleDashboardLens
         metrics={m}
         financial={fe}
@@ -71,6 +88,22 @@ export default function OverviewPage() {
         recentEvents={data.recent_events}
         migrationSummary={data.migration_summary}
       />
+
+      {m.total_suppliers === 0 ? (
+        <div className="mb-6 flex flex-col gap-3 rounded-[var(--radius-card)] border border-cyan/30 bg-cyan/5 p-5 md:flex-row md:items-center md:justify-between">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-cyan">Workspace initialized</div>
+            <div className="mt-1 text-base font-semibold text-ink">{data.organisation} is ready for supplier discovery</div>
+            <p className="mt-1 text-xs text-ink-2">
+              {m.business_services} starter business services and {m.applications} applications have been initialized for {data.industry_profile?.label ?? "your industry"}. Add suppliers or import a CSV to begin scoring readiness and blast radius.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/suppliers"><Button>Add or import suppliers <ArrowRight /></Button></Link>
+            <Link href="/network"><Button variant="secondary">View starter network</Button></Link>
+          </div>
+        </div>
+      ) : null}
 
       {/* 6 Level-1 Executive Questions */}
       <div className="mb-6 grid gap-3 rounded-[var(--radius-card)] border border-line bg-gradient-to-br from-surface via-surface to-primary/5 p-5 md:grid-cols-2 xl:grid-cols-3">
@@ -199,34 +232,44 @@ export default function OverviewPage() {
 
       <div className="mb-6 grid gap-4 xl:grid-cols-2">
         <Section title="Top five risky suppliers" description="Click to open the Supplier Quantum Passport" action={<Link href="/risk" className="text-xs text-cyan">Full ranking →</Link>}>
-          <div className="divide-y divide-line-soft">
-            {data.top_risky.map((s, i) => (
-              <Link key={s.id} href={`/suppliers/${s.id}`} className="flex items-center gap-3 py-2.5 hover:bg-surface-2/40">
-                <span className="w-5 font-mono text-xs text-ink-3">{i + 1}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-sm font-medium"><span className="truncate">{s.name}</span> <TierBadge tier={s.tier} /> <CritDots value={s.criticality} /></div>
-                  <div className="mt-0.5 truncate text-[11px] text-ink-3">
-                    {uxMode === "guided" ? `${describeRisk(s.risk_score, s.risk_category).headline} · ` : ""}Drivers: {s.top_factors.map((f) => f.label.toLowerCase()).join(" · ")}
+          {data.top_risky.length ? (
+            <div className="divide-y divide-line-soft">
+              {data.top_risky.map((s, i) => (
+                <Link key={s.id} href={`/suppliers/${s.id}`} className="flex items-center gap-3 py-2.5 hover:bg-surface-2/40">
+                  <span className="w-5 font-mono text-xs text-ink-3">{i + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-sm font-medium"><span className="truncate">{s.name}</span> <TierBadge tier={s.tier} /> <CritDots value={s.criticality} /></div>
+                    <div className="mt-0.5 truncate text-[11px] text-ink-3">
+                      {uxMode === "guided" ? `${describeRisk(s.risk_score, s.risk_category).headline} · ` : ""}Drivers: {s.top_factors.map((f) => f.label.toLowerCase()).join(" · ")}
+                    </div>
                   </div>
-                </div>
-                <StatusBadge status={s.status} />
-                <RiskBadge category={s.risk_category} score={s.risk_score} />
-              </Link>
-            ))}
-          </div>
+                  <StatusBadge status={s.status} />
+                  <RiskBadge category={s.risk_category} score={s.risk_score} />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed border-line p-4 text-xs text-ink-2">
+              No suppliers added yet. <Link href="/suppliers" className="text-cyan underline">Add or import suppliers</Link> to compute risk rankings.
+            </div>
+          )}
         </Section>
         <Section title="Critical supplier alerts" description="Critical risk or high-risk dependency status">
-          <div className="space-y-2">
-            {data.critical_alerts.map((s) => (
-              <Link key={s.id} href={`/suppliers/${s.id}`} className="flex items-start gap-3 rounded-lg border border-critical/20 bg-critical/5 p-3 hover:bg-critical/10">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-critical" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium">{s.name}</div>
-                  <div className="text-[11px] text-ink-2">{s.reason}</div>
-                </div>
-              </Link>
-            ))}
-          </div>
+          {data.critical_alerts.length ? (
+            <div className="space-y-2">
+              {data.critical_alerts.map((s) => (
+                <Link key={s.id} href={`/suppliers/${s.id}`} className="flex items-start gap-3 rounded-lg border border-critical/20 bg-critical/5 p-3 hover:bg-critical/10">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-critical" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium">{s.name}</div>
+                    <div className="text-[11px] text-ink-2">{s.reason}</div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed border-line p-4 text-xs text-ink-2">No critical supplier alerts active in this workspace.</div>
+          )}
         </Section>
       </div>
 
@@ -245,18 +288,22 @@ export default function OverviewPage() {
           </ol>
         </Section>
         <Section title="Recently detected changes" description="Quantum Readiness Drift Detector" action={<Link href="/drift" className="text-xs text-cyan">All events →</Link>}>
-          <div className="space-y-1">
-            {data.recent_events.map((e) => (
-              <div key={e.id} className="flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-surface-2/40">
-                <Activity className="mt-0.5 size-4 shrink-0" style={{ color: SEVERITY_COLORS[e.severity] }} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm">{e.title}</div>
-                  <div className="text-[11px] text-ink-3">{fmt.label(e.event_type)} · {fmt.ago(e.detected_at)} · {e.status}{e.is_demo ? " · demo" : ""}</div>
+          {data.recent_events.length ? (
+            <div className="space-y-1">
+              {data.recent_events.map((e) => (
+                <div key={e.id} className="flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-surface-2/40">
+                  <Activity className="mt-0.5 size-4 shrink-0" style={{ color: SEVERITY_COLORS[e.severity] }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm">{e.title}</div>
+                    <div className="text-[11px] text-ink-3">{fmt.label(e.event_type)} · {fmt.ago(e.detected_at)} · {e.status}{e.is_demo ? " · demo" : ""}</div>
+                  </div>
+                  <Badge color={SEVERITY_COLORS[e.severity]}>{e.severity}</Badge>
                 </div>
-                <Badge color={SEVERITY_COLORS[e.severity]}>{e.severity}</Badge>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed border-line p-4 text-xs text-ink-2">No drift or monitoring events recorded yet.</div>
+          )}
         </Section>
       </div>
     </div>

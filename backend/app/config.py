@@ -35,9 +35,18 @@ class Settings(BaseSettings):
     # Background drift monitor interval (minutes). 0 disables the scheduler.
     drift_scan_interval_minutes: int = 360
 
-    # Optional LLM phrasing for the AI analyst. Analyst works without it (deterministic, grounded).
+    # Provider-independent AI configuration (works deterministically when no API key is set)
+    ai_provider: str = "auto"  # auto | deterministic | openai | anthropic | gemini | local
+    ai_timeout_seconds: int = 20
+    ai_max_retries: int = 2
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-4-5"
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    local_llm_endpoint: str = ""
+    local_llm_model: str = "llama3.1"
 
     # Rate limiting
     login_rate_limit_per_minute: int = 10

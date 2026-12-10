@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 export const Tabs = TabsPrimitive.Root;
 export function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
-  return <TabsPrimitive.List className={cn("inline-flex h-9 items-center gap-1 rounded-lg border border-line bg-surface-2/60 p-1", className)} {...props} />;
+  return <TabsPrimitive.List className={cn("inline-flex min-h-9 max-w-full items-center gap-1 rounded-lg border border-line bg-surface-2/60 p-1", className)} {...props} />;
 }
 export function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
   return (

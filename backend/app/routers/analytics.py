@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..engines import graph as graph_engine
 from ..engines import lifetime as life_engine
+from ..engines.industries import get_industry_template
 from ..engines.scoring import FACTOR_LABELS, STATUS_LABELS
-from ..models import MigrationPlan, MonitoringEvent, RiskSnapshot, Supplier
+from ..models import MigrationPlan, MonitoringEvent, Organisation, RiskSnapshot, Supplier
 from ..security import Principal, require
 from ..serializers import event_row, iso, score_detail, supplier_row
 from .common import get_supplier, state
@@ -63,9 +64,19 @@ def overview(principal: Principal = Depends(require("read")), db: Session = Depe
 
     in_scope = sum(1 for x in st.scores.values() if x.open_vulnerable > 0 or x.asset_total == 0)
     fin = finance.calculate(st.snap.financial_defaults, m["total_suppliers"], m["open_vulnerable_assets"], in_scope)
+    org = db.get(Organisation, principal.organisation_id)
+    ind = get_industry_template(org.industry_key if org else None, org.industry_config if org else None)
     return {
         "organisation": st.snap.organisation_name,
         "is_demo": st.snap.is_demo,
+        "industry_profile": {
+            "industry_key": ind["key"],
+            "label": ind["label"],
+            "impact_explanation": ind["impact_explanation"],
+            "hndl_focus": ind["hndl_focus"],
+            "criticality_scale": ind["criticality_scale"],
+            "evidence_priorities": ind["evidence_priorities"],
+        },
         "metrics": m,
         "financial_exposure": {"planned": fin["scenarios"]["planned"]["total"], "reactive": fin["scenarios"]["reactive"]["total"], "delayed": fin["scenarios"]["delayed"]["total"], "currency": fin["assumptions"]["currency"]},
         "top_risky": top5,

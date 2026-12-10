@@ -43,7 +43,12 @@ class Organisation(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
     industry: Mapped[str] = mapped_column(String(100), default="Financial Services")
+    industry_key: Mapped[str] = mapped_column(String(60), default="banking_finance", server_default="banking_finance", nullable=False)
+    industry_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}", nullable=False)
     region: Mapped[str] = mapped_column(String(100), default="Global")
+    size_band: Mapped[str] = mapped_column(String(40), default="", server_default="", nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", server_default="", nullable=False)
+    onboarding_completed: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
     criticality: Mapped[str] = mapped_column(String(30), default="critical_infrastructure")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
 
@@ -59,6 +64,7 @@ class User(TimestampMixin, Base):
     supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    preferred_ai_mode: Mapped[str] = mapped_column(String(20), default="beginner", server_default="beginner", nullable=False)
 
 
 class UserOrgAccess(Base):
@@ -433,3 +439,108 @@ class MarketEntry(Base):
     sources: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
     notes: Mapped[str] = mapped_column(Text, default="")
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: RAG knowledge base, AI conversations, document intelligence, AI reports
+# ---------------------------------------------------------------------------
+class RagDocument(TimestampMixin, Base):
+    __tablename__ = "rag_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int | None] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    doc_key: Mapped[str] = mapped_column(String(120), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    publisher: Mapped[str] = mapped_column(String(160), default="")
+    publication_date: Mapped[str] = mapped_column(String(40), default="")
+    version: Mapped[str] = mapped_column(String(60), default="1.0")
+    source_url: Mapped[str] = mapped_column(String(500), default="")
+    domain: Mapped[str] = mapped_column(String(80), default="pqc_standards")
+    last_verified_at: Mapped[str] = mapped_column(String(40), default="")
+    ingestion_status: Mapped[str] = mapped_column(String(30), default="indexed")
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class RagChunk(TimestampMixin, Base):
+    __tablename__ = "rag_chunks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("rag_documents.id", ondelete="CASCADE"), index=True)
+    organisation_id: Mapped[int | None] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    section: Mapped[str] = mapped_column(String(200), default="")
+    chunk_index: Mapped[int] = mapped_column(Integer, default=0)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
+    vector: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+
+
+class AiConversation(TimestampMixin, Base):
+    __tablename__ = "ai_conversations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="New conversation")
+    mode: Mapped[str] = mapped_column(String(20), default="beginner")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AiMessage(TimestampMixin, Base):
+    __tablename__ = "ai_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("ai_conversations.id", ondelete="CASCADE"), index=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)  # user | assistant
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    mode: Mapped[str] = mapped_column(String(20), default="beginner")
+    provider: Mapped[str] = mapped_column(String(40), default="deterministic")
+    model: Mapped[str] = mapped_column(String(80), default="rag-grounded-v1")
+    grounded_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    feedback: Mapped[str] = mapped_column(String(10), default="")  # up | down | ""
+
+
+class AiUsageLog(TimestampMixin, Base):
+    __tablename__ = "ai_usage_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int | None] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    provider: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(80), default="")
+    feature: Mapped[str] = mapped_column(String(40), default="assistant")
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="ok")
+    error: Mapped[str] = mapped_column(String(300), default="")
+
+
+class DocumentAnalysis(TimestampMixin, Base):
+    __tablename__ = "document_analyses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"), index=True)
+    uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_ext: Mapped[str] = mapped_column(String(20), default="")
+    file_size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    file_sha256: Mapped[str] = mapped_column(String(64), default="")
+    storage_ref: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(20), default="completed")  # completed | failed | imported
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    extracted_metadata: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    findings: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    missing_info: Mapped[list[str]] = mapped_column(JSON, default=list)
+    recommendations: Mapped[list[str]] = mapped_column(JSON, default=list)
+    confidence_level: Mapped[str] = mapped_column(String(20), default="medium")
+    imported_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class GeneratedReport(TimestampMixin, Base):
+    __tablename__ = "generated_reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    report_type: Mapped[str] = mapped_column(String(60), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    mode: Mapped[str] = mapped_column(String(20), default="executive")
+    provider: Mapped[str] = mapped_column(String(40), default="deterministic")
+    data_source: Mapped[str] = mapped_column(Text, default="")
+    content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

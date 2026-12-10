@@ -1,12 +1,53 @@
+export interface IndustryCategoryMeta {
+  key: string;
+  label: string;
+  default_criticality: number;
+  typical_lifetime_years: number;
+  impact_note: string;
+}
+
+export interface IndustryProfile {
+  industry_key: string;
+  label: string;
+  impact_explanation: string;
+  hndl_focus: string;
+  criticality_scale: Record<string, string>;
+  evidence_priorities: string[];
+}
+
+export interface IndustryTemplate {
+  key: string;
+  label: string;
+  summary: string;
+  impact_explanation: string;
+  hndl_focus: string;
+  criticality_scale: Record<string, string>;
+  evidence_priorities: string[];
+  supplier_categories: IndustryCategoryMeta[];
+  assessment_questions: { key: string; label: string; type: string; options?: string[] }[];
+}
+
 export interface Me {
   id: number;
   name: string;
   email: string;
   role: string;
   role_label: string;
-  organisation: { id: number; name: string; industry: string; is_demo: boolean } | null;
-  workspaces: { id: number; name: string; industry: string; is_demo: boolean }[];
+  preferred_ai_mode?: "beginner" | "analyst" | "executive";
+  organisation: {
+    id: number;
+    name: string;
+    industry: string;
+    industry_key?: string;
+    is_demo: boolean;
+    onboarding_completed?: boolean;
+    size_band?: string;
+    region?: string;
+    description?: string;
+  } | null;
+  workspaces: { id: number; name: string; industry: string; industry_key?: string; is_demo: boolean; onboarding_completed?: boolean }[];
   supplier: { id: number; name: string } | null;
+  has_demo?: boolean;
 }
 
 export interface SupplierRow {
@@ -149,4 +190,151 @@ export interface AssetRow {
   target_algorithm: string;
   discovered_at: string;
   is_demo: boolean;
+}
+
+export type AiMode = "beginner" | "analyst" | "executive";
+
+export interface AiCitation {
+  kind?: string;
+  chunk_id?: number;
+  document_id?: number;
+  title: string;
+  publisher: string;
+  publication_date: string;
+  version: string;
+  source_url: string;
+  section: string;
+  score?: number;
+}
+
+export interface AiWorkspaceRef {
+  type: string;
+  id: number;
+  label: string;
+  link: string;
+}
+
+export interface AiProposedAction {
+  label: string;
+  endpoint: string;
+  method: string;
+  requires_approval: boolean;
+  supplier_id?: number;
+}
+
+export interface AiAnswer {
+  question: string;
+  intent: string;
+  mode: AiMode;
+  answer: string;
+  facts: string[];
+  assumptions: string[];
+  recommendations: string[];
+  missing_info: string[];
+  learn_more?: { term: string; explanation: string }[];
+  citations: AiCitation[];
+  references: AiWorkspaceRef[];
+  proposed_actions: AiProposedAction[];
+  engine: string;
+  provider: string;
+  model: string;
+  used_fallback: boolean;
+  fallback_reason: string;
+  notice: string;
+  conversation_id?: number;
+  message_id?: number;
+}
+
+export interface AiStatus {
+  configured_preference: string;
+  active_provider: string;
+  external_llm_available: boolean;
+  providers: Record<string, { available: boolean; model: string; label: string }>;
+  notice: string;
+  preferred_ai_mode: AiMode;
+  kb_documents_global: number;
+  kb_documents_org: number;
+  org_usage_count: number;
+  suggestions: string[];
+}
+
+export interface AiConversationSummary {
+  id: number;
+  title: string;
+  mode: AiMode;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentFinding {
+  id: number;
+  asset_name: string;
+  asset_type: string;
+  algorithm: string;
+  key_size: number | null;
+  usage: string;
+  location: string;
+  quantum_vulnerable: boolean;
+  certainty: "confirmed" | "possible";
+  expired: boolean;
+  cert_expires_at: string | null;
+  evidence: string;
+}
+
+export interface DocumentAnalysisRow {
+  id: number;
+  supplier_id: number | null;
+  supplier_name: string;
+  file_name: string;
+  file_ext: string;
+  file_size_bytes: number;
+  file_sha256: string;
+  status: "completed" | "failed" | "imported";
+  error_message: string;
+  summary: string;
+  extracted_metadata: Record<string, unknown>;
+  findings: DocumentFinding[];
+  missing_info: string[];
+  recommendations: string[];
+  confidence_level: string;
+  imported_count: number;
+  created_at: string;
+}
+
+export interface AiReportType {
+  key: string;
+  title: string;
+  description: string;
+}
+
+export interface GeneratedAiReport {
+  id: number;
+  report_type: string;
+  title: string;
+  mode: AiMode;
+  provider: string;
+  data_source: string;
+  created_at: string;
+  content?: {
+    report_type: string;
+    title: string;
+    organisation: string;
+    industry: string;
+    generated_at: string;
+    report_version: string;
+    mode: AiMode;
+    provider: string;
+    model: string;
+    used_fallback: boolean;
+    data_source: string;
+    methodology: string;
+    verified_facts: string[];
+    ai_analysis: string;
+    assumptions: string[];
+    recommendations: string[];
+    missing_info: string[];
+    limitations: string[];
+    citations: AiCitation[];
+    tables: { title: string; rows: string[][] }[];
+  };
 }
