@@ -394,3 +394,157 @@ export interface VoiceCommandResponse extends AiAnswer {
     executed: boolean;
   } | null;
 }
+
+export interface OnboardingService {
+  id: number;
+  name: string;
+  criticality: number;
+  description: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface OnboardingApplication {
+  id: number;
+  name: string;
+  criticality: number;
+  description: string;
+  service_ids: number[];
+  metadata: {
+    purpose?: string;
+    business_owner?: string;
+    deployment_environment?: string;
+    data_sensitivity?: string;
+  };
+}
+
+export interface OnboardingResponse {
+  state: {
+    current_step: number;
+    completed_steps: number[];
+    skipped_steps: number[];
+    progress_pct: number;
+    step_data: Record<string, unknown>;
+    completed_at: string | null;
+    onboarding_completed: boolean;
+  };
+  profile: {
+    id: number;
+    name: string;
+    industry: string;
+    industry_key: string;
+    industry_label: string;
+    size_band: string;
+    region: string;
+    description: string;
+  };
+  suggested_services: { name: string; criticality: number }[];
+  suggested_applications: { name: string; criticality: number; targets: string[] }[];
+  tooltips: Record<string, string>;
+  services: OnboardingService[];
+  applications: OnboardingApplication[];
+  summary: {
+    profile_complete: boolean;
+    services_count: number;
+    applications_count: number;
+    crypto_assets_count: number;
+    quantum_vulnerable_assets_count: number;
+    pending_crypto_discoveries: number;
+    suppliers_count: number;
+    assessed_suppliers_count: number;
+    pending_supplier_discoveries: number;
+    evidence_items_count: number;
+    evidence_tasks_total: number;
+    evidence_tasks_approved: number;
+    readiness_assessed: boolean;
+    missing_info: string[];
+    recommended_actions: string[];
+    honest_notice: string;
+  };
+}
+
+export interface DiscoveredSupplierRow {
+  id: number;
+  name: string;
+  industry: string;
+  category: string;
+  country: string;
+  criticality: number;
+  services_provided: string[];
+  applications_supported: string[];
+  crypto_dependencies: string[];
+  data_source: string;
+  source_document_id: number | null;
+  confidence_score: number;
+  confidence_level: string;
+  status: "discovered" | "pending_review" | "verified" | "rejected";
+  duplicate_of_supplier_id: number | null;
+  duplicate_of_name: string;
+  linked_supplier_id: number | null;
+  reviewer_notes: string;
+  created_at: string;
+}
+
+export interface CryptoDiscoveryRow {
+  id: number;
+  supplier_id: number | null;
+  supplier_name: string;
+  application_entity_id: number | null;
+  application_name: string;
+  service_entity_id: number | null;
+  service_name: string;
+  source_type: string;
+  source_name: string;
+  asset_name: string;
+  asset_type: string;
+  algorithm: string;
+  key_size: number | null;
+  usage: string;
+  location: string;
+  cert_subject: string;
+  cert_issuer: string;
+  cert_not_before: string | null;
+  cert_expires_at: string | null;
+  signature_algorithm: string;
+  public_key_algorithm: string;
+  tls_reference: string;
+  classification: "quantum_vulnerable" | "quantum_resistant" | "hybrid" | "symmetric" | "unknown";
+  quantum_vulnerable: boolean;
+  explanation: string;
+  confidence_level: string;
+  evidence_snippet: string;
+  status: "pending_review" | "approved" | "rejected";
+  imported_asset_id: number | null;
+  reviewer_notes: string;
+  created_at: string;
+}
+
+export interface EvidenceTaskRow {
+  id: number;
+  title: string;
+  description: string;
+  category: string;
+  supplier_id: number | null;
+  supplier_name: string;
+  application_entity_id: number | null;
+  application_name: string;
+  related_risk: string;
+  required: boolean;
+  assigned_owner: string;
+  due_date: string | null;
+  status: "not_requested" | "requested" | "submitted" | "under_review" | "approved" | "rejected" | "expired";
+  evidence_id: number | null;
+  document_analysis_id: number | null;
+  submitted_at: string | null;
+  expires_at: string | null;
+  reviewer_notes: string;
+  version_history: {
+    version: number;
+    file_name: string;
+    sha256: string;
+    uploaded_by: string;
+    uploaded_at: string;
+    analysis_summary: string;
+    findings_count: number;
+  }[];
+  created_at: string;
+}

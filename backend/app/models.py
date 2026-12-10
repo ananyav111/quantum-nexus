@@ -145,6 +145,7 @@ class Entity(Base):
     supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), unique=True)
     criticality: Mapped[int] = mapped_column(Integer, default=3)
     description: Mapped[str] = mapped_column(Text, default="")
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -548,3 +549,98 @@ class GeneratedReport(TimestampMixin, Base):
     provider: Mapped[str] = mapped_column(String(40), default="deterministic")
     data_source: Mapped[str] = mapped_column(Text, default="")
     content: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Smart Automation (7-step onboarding, discovery pipelines, evidence tasks)
+# ---------------------------------------------------------------------------
+class OnboardingState(TimestampMixin, Base):
+    __tablename__ = "onboarding_states"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), unique=True, index=True)
+    current_step: Mapped[int] = mapped_column(Integer, default=1)
+    completed_steps: Mapped[list[int]] = mapped_column(JSON, default=list)
+    skipped_steps: Mapped[list[int]] = mapped_column(JSON, default=list)
+    step_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class DiscoveredSupplier(TimestampMixin, Base):
+    __tablename__ = "discovered_suppliers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    industry: Mapped[str] = mapped_column(String(100), default="Technology")
+    category: Mapped[str] = mapped_column(String(50), default="software_vendor")
+    country: Mapped[str] = mapped_column(String(80), default="")
+    criticality: Mapped[int] = mapped_column(Integer, default=3)
+    services_provided: Mapped[list[str]] = mapped_column(JSON, default=list)
+    applications_supported: Mapped[list[str]] = mapped_column(JSON, default=list)
+    crypto_dependencies: Mapped[list[str]] = mapped_column(JSON, default=list)
+    data_source: Mapped[str] = mapped_column(String(120), default="manual")
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("document_analyses.id", ondelete="SET NULL"))
+    confidence_score: Mapped[float] = mapped_column(Float, default=55.0)
+    confidence_level: Mapped[str] = mapped_column(String(20), default="medium")
+    status: Mapped[str] = mapped_column(String(20), default="discovered", index=True)  # discovered | pending_review | verified | rejected
+    duplicate_of_supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"))
+    linked_supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"))
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewer_notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class CryptoDiscovery(TimestampMixin, Base):
+    __tablename__ = "crypto_discoveries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"), index=True)
+    application_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entities.id", ondelete="SET NULL"), index=True)
+    service_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entities.id", ondelete="SET NULL"))
+    source_type: Mapped[str] = mapped_column(String(40), default="document")
+    source_name: Mapped[str] = mapped_column(String(255), default="")
+    source_document_id: Mapped[int | None] = mapped_column(ForeignKey("document_analyses.id", ondelete="SET NULL"))
+    asset_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    asset_type: Mapped[str] = mapped_column(String(40), default="algorithm")
+    algorithm: Mapped[str] = mapped_column(String(80), nullable=False)
+    key_size: Mapped[int | None] = mapped_column(Integer)
+    usage: Mapped[str] = mapped_column(String(30), default="key_exchange")
+    location: Mapped[str] = mapped_column(String(255), default="")
+    cert_subject: Mapped[str] = mapped_column(String(300), default="")
+    cert_issuer: Mapped[str] = mapped_column(String(300), default="")
+    cert_not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cert_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    signature_algorithm: Mapped[str] = mapped_column(String(120), default="")
+    public_key_algorithm: Mapped[str] = mapped_column(String(80), default="")
+    tls_reference: Mapped[str] = mapped_column(String(120), default="")
+    classification: Mapped[str] = mapped_column(String(30), default="unknown")
+    quantum_vulnerable: Mapped[bool] = mapped_column(Boolean, default=True)
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    confidence_level: Mapped[str] = mapped_column(String(20), default="medium")
+    evidence_snippet: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(20), default="pending_review", index=True)  # pending_review | approved | rejected
+    imported_asset_id: Mapped[int | None] = mapped_column(ForeignKey("crypto_assets.id", ondelete="SET NULL"))
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewer_notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class EvidenceTask(TimestampMixin, Base):
+    __tablename__ = "evidence_tasks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(50), index=True)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"), index=True)
+    application_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entities.id", ondelete="SET NULL"))
+    related_risk: Mapped[str] = mapped_column(String(200), default="")
+    required: Mapped[bool] = mapped_column(Boolean, default=True)
+    assigned_owner: Mapped[str] = mapped_column(String(160), default="")
+    due_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(30), default="not_requested", index=True)
+    evidence_id: Mapped[int | None] = mapped_column(ForeignKey("evidence.id", ondelete="SET NULL"))
+    document_analysis_id: Mapped[int | None] = mapped_column(ForeignKey("document_analyses.id", ondelete="SET NULL"))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewer_notes: Mapped[str] = mapped_column(Text, default="")
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    version_history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)

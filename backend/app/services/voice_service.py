@@ -71,6 +71,20 @@ ROUTE_REGISTRY: list[dict[str, Any]] = [
         "keywords": ["evidence discovery", "evidence", "attestations", "crypto inventory", "सबूत", "प्रमाण", "ಸಾಕ್ಷ್ಯ"],
     },
     {
+        "key": "onboarding",
+        "route": "/onboarding",
+        "label": {"en": "Guided 7-Step Onboarding", "hi": "गाइडेड ऑनबोर्डिंग", "kn": "ಮಾರ್ಗದರ್ಶಿ ಆನ್‌ಬೋರ್ಡಿಂಗ್"},
+        "permission": "read",
+        "keywords": ["guided onboarding", "onboarding", "setup wizard", "ऑनबोर्डिंग", "ಆನ್‌ಬೋರ್ಡಿಂಗ್"],
+    },
+    {
+        "key": "discovery",
+        "route": "/discovery",
+        "label": {"en": "Smart Supplier & Crypto Discovery", "hi": "स्मार्ट डिस्कवरी", "kn": "ಸ್ಮಾರ್ಟ್ ಡಿಸ್ಕವರಿ"},
+        "permission": "read",
+        "keywords": ["smart discovery", "supplier discovery", "crypto discovery", "discovery center", "डिस्कवरी", "ಡಿಸ್ಕವರಿ"],
+    },
+    {
         "key": "documents",
         "route": "/documents",
         "label": {"en": "Document Intelligence", "hi": "डॉक्यूमेंट इंटेलिजेंस", "kn": "ದಾಖಲೆ ಬುದ್ಧಿಮತ್ತೆ"},

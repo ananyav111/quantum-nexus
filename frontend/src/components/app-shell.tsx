@@ -8,7 +8,9 @@ import {
   LayoutDashboard,
   FileSearch,
   BrainCircuit,
-  Mic, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, SlidersHorizontal, X,
+  Mic,
+  Compass,
+  Radar, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, SlidersHorizontal, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -32,6 +34,8 @@ const NAV: { group: string; badge?: string; collapsible?: boolean; items: { href
   {
     group: "01 · Discover",
     items: [
+      { href: "/onboarding", label: "Guided Onboarding", icon: Compass },
+      { href: "/discovery", label: "Smart Discovery", icon: Radar },
       { href: "/suppliers", label: "Partner Readiness", icon: ShieldCheck, n: 1 },
       { href: "/evidence", label: "Evidence & Discovery", icon: FileText },
       { href: "/documents", label: "Document Intelligence", icon: FileSearch },

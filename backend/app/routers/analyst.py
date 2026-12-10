@@ -26,13 +26,13 @@ ai_router = APIRouter(prefix="/api/ai", tags=["ai"])
 
 SUGGESTIONS = [
     "What are the biggest quantum security risks in our organisation?",
+    "What information is missing from my organisation?",
+    "Which suppliers have not been verified?",
+    "Which applications still need cryptographic inventory?",
+    "What evidence should I upload?",
     "Which suppliers have the highest risk?",
-    "Which applications still depend on RSA or ECC?",
     "Why is SecureID Systems critical?",
     "What is Harvest Now, Decrypt Later (HNDL) and how does Shor's algorithm affect RSA?",
-    "What is the difference between ML-KEM (FIPS 203) and ML-DSA (FIPS 204)?",
-    "Which evidence is missing from our assessment?",
-    "What should we migrate first?",
 ]
 
 

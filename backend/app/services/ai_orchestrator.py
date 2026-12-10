@@ -14,7 +14,18 @@ from ..engines.industries import get_industry_template
 from ..engines.rag import RetrievedChunk, rank_chunks, sanitize_untrusted_text
 from ..engines.scoring import STATUS_LABELS
 from ..engines.whatif import apply as apply_whatif
-from ..models import MigrationPlan, MonitoringEvent, Organisation, RagChunk, RagDocument
+from ..models import (
+    CryptoDiscovery,
+    DiscoveredSupplier,
+    Entity,
+    EvidenceTask,
+    MigrationPlan,
+    MonitoringEvent,
+    OnboardingState,
+    Organisation,
+    RagChunk,
+    RagDocument,
+)
 from ..security import Principal
 from ..services.ai_providers import synthesise_with_fallback
 from ..services.knowledge_seed import ensure_knowledge_seeded
@@ -271,6 +282,119 @@ def answer_question(
         refs.append(_ref("supplier", sid, s.name, f"/suppliers/{sid}"))
         if s.entity_id:
             refs.append(_ref("network", s.entity_id, f"Network view — {s.name}", f"/network?focus={s.entity_id}"))
+
+    # 5a. Phase 5: Unverified suppliers (staged discoveries + unverified existing suppliers)
+    elif re.search(r"(not been verified|unverified.*supplier|supplier.*unverified|which suppliers.*verified)", q):
+        intent = "unverified_suppliers"
+        pending_cand = list(
+            db.scalars(
+                select(DiscoveredSupplier).where(
+                    DiscoveredSupplier.organisation_id == principal.organisation_id,
+                    DiscoveredSupplier.status.in_(["discovered", "pending_review"]),
+                )
+            )
+        )
+        unverified_sups = [x for x in ranked if x.confidence.level in ("low", "unknown") or not snap.suppliers[x.supplier_id].evidence]
+        facts.append(
+            f"{len(pending_cand)} discovered supplier candidate(s) await review in Smart Discovery, and {len(unverified_sups)} registered supplier(s) have low/unknown evidence confidence."
+        )
+        for c in pending_cand[:5]:
+            facts.append(f"Candidate '{c.name}' (status: {c.status}, source: {c.data_source}, confidence: {c.confidence_level}).")
+        for sc in unverified_sups[:5]:
+            s = snap.suppliers[sc.supplier_id]
+            facts.append(f"Registered supplier '{s.name}': confidence {sc.confidence.score}/100 ({sc.confidence.level}).")
+            refs.append(_ref("supplier", s.id, s.name, f"/suppliers/{s.id}"))
+        if not pending_cand and not unverified_sups:
+            missing_info.append("No suppliers or discovered candidates are recorded in this workspace yet.")
+        recommendations.append("Review and approve/reject pending candidates in Smart Discovery and request CBOM/X.509 proof from low-confidence suppliers.")
+        refs.append(_ref("page", 0, "Smart Discovery", "/discovery"))
+
+    # 5b. Phase 5: Applications still needing cryptographic inventory
+    elif re.search(r"(application.*crypto|application.*inventory|need cryptographic inventory)", q):
+        intent = "apps_missing_inventory"
+        apps = list(
+            db.scalars(
+                select(Entity).where(Entity.organisation_id == principal.organisation_id, Entity.entity_type == "application")
+            )
+        )
+        approved_disc = list(
+            db.scalars(
+                select(CryptoDiscovery).where(
+                    CryptoDiscovery.organisation_id == principal.organisation_id,
+                    CryptoDiscovery.status == "approved",
+                    CryptoDiscovery.application_entity_id.is_not(None),
+                )
+            )
+        )
+        covered_ids = {d.application_entity_id for d in approved_disc}
+        if not apps:
+            missing_info.append(f"No applications have been mapped yet for {snap.organisation_name}.")
+            recommendations.append("Register your critical applications in Step 3 of Guided Onboarding.")
+            refs.append(_ref("page", 0, "Guided Onboarding", "/onboarding"))
+        else:
+            uncovered = [a for a in apps if a.id not in covered_ids]
+            facts.append(f"{len(uncovered)} of {len(apps)} mapped application(s) still have no approved cryptographic inventory linked.")
+            for a in uncovered[:8]:
+                facts.append(f"{a.name} (criticality {a.criticality}/5) — needs CBOM, X.509 certificate, or cipher configuration.")
+            if uncovered:
+                missing_info.append(f"{len(uncovered)} application(s) lack verified cryptographic algorithm records.")
+            recommendations.append("Run Cryptographic Discovery for uncovered applications and approve extracted findings after review.")
+            refs.extend([_ref("page", 0, "Smart Discovery", "/discovery"), _ref("page", 0, "Guided Onboarding", "/onboarding")])
+
+    # 5c. Phase 5: Evidence upload checklist guidance
+    elif re.search(r"(what evidence|evidence should i upload|evidence checklist|required evidence)", q):
+        intent = "evidence_checklist"
+        tasks = list(
+            db.scalars(select(EvidenceTask).where(EvidenceTask.organisation_id == principal.organisation_id))
+        )
+        if not tasks:
+            missing_info.append("No industry-tailored evidence checklist has been generated yet.")
+            recommendations.append("Generate your smart evidence checklist under Evidence & Discovery -> Collection Checklist.")
+        else:
+            pending_t = [t for t in tasks if t.status in {"not_requested", "requested", "rejected", "expired"}]
+            review_t = [t for t in tasks if t.status in {"submitted", "under_review"}]
+            approved_t = [t for t in tasks if t.status == "approved"]
+            facts.append(
+                f"Evidence Checklist status: {len(approved_t)} approved, {len(review_t)} awaiting human review, and {len(pending_t)} still requiring upload/submission."
+            )
+            for t in sorted(pending_t, key=lambda x: (not x.required, x.id))[:6]:
+                facts.append(f"[{'Required' if t.required else 'Optional'}] {t.title} ({t.category.replace('_', ' ')}) — {t.status}.")
+            recommendations.append("Upload supporting CBOMs, X.509 certificates, or policies against required evidence tasks and submit for human review.")
+        refs.append(_ref("page", 0, "Smart Evidence Checklist", "/evidence?tab=checklist"))
+
+    # 5d. Phase 5: Next steps / improve readiness / onboarding completion
+    elif re.search(r"(what should i complete next|complete next|improve.*readiness|onboarding)", q):
+        intent = "next_onboarding_steps"
+        ob = db.scalar(select(OnboardingState).where(OnboardingState.organisation_id == principal.organisation_id))
+        pending_c_sup = db.query(DiscoveredSupplier).filter(
+            DiscoveredSupplier.organisation_id == principal.organisation_id,
+            DiscoveredSupplier.status.in_(["discovered", "pending_review"]),
+        ).count()
+        pending_c_alg = db.query(CryptoDiscovery).filter(
+            CryptoDiscovery.organisation_id == principal.organisation_id,
+            CryptoDiscovery.status == "pending_review",
+        ).count()
+        open_tasks = db.query(EvidenceTask).filter(
+            EvidenceTask.organisation_id == principal.organisation_id,
+            EvidenceTask.status != "approved",
+        ).count()
+        facts.append(
+            f"{snap.organisation_name}: onboarding step {ob.current_step if ob else 1}/7; {m['assessed_suppliers']}/{m['total_suppliers']} suppliers assessed; {len(all_assets)} crypto asset(s) approved."
+        )
+        facts.append(
+            f"Pending review queues: {pending_c_sup} supplier candidate(s), {pending_c_alg} cryptographic finding(s), and {open_tasks} open evidence checklist task(s)."
+        )
+        if not all_assets:
+            missing_info.append("No approved cryptographic assets exist yet.")
+        if pending_c_sup:
+            recommendations.append(f"Approve or reject {pending_c_sup} discovered supplier candidate(s) in Smart Discovery.")
+        if pending_c_alg:
+            recommendations.append(f"Review {pending_c_alg} discovered cryptographic algorithm(s) so confirmed RSA/ECC exposures enter your inventory.")
+        if open_tasks:
+            recommendations.append(f"Complete {open_tasks} outstanding evidence task(s) to raise evidence confidence.")
+        if not recommendations:
+            recommendations.append("Continue monitoring drift events and refresh MILP migration waves under Upgrade Priorities.")
+        refs.extend([_ref("page", 0, "Guided Onboarding", "/onboarding"), _ref("page", 0, "Smart Discovery", "/discovery")])
 
     # 5. Missing evidence / missing info
     elif re.search(r"(missing|gap|incomplete|insufficient)", q):
