@@ -9,6 +9,7 @@ import { RISK_COLORS, fmt } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/input";
 import { Slider } from "@/components/ui/switch";
+import { PlainCallout, TermTip } from "@/components/glossary-tip";
 import { ChartTooltip, DemoBanner, ErrorState, Loading, PageHeader, Section, StatCard, TierBadge } from "@/components/qn";
 
 interface LifeResp {
@@ -46,6 +47,9 @@ export default function RecordLifetimePage() {
     <div>
       <PageHeader kicker="Record lifetime" challenge="03" title="Harvest-Now-Decrypt-Later urgency" description="Mosca's inequality X + Y > Z — if migration time plus required confidentiality lifetime exceeds the time until a cryptographically relevant quantum computer (CRQC) may exist, data captured today is at risk." />
       <DemoBanner />
+      <PlainCallout title="Why data lifespan matters today">
+        Under <TermTip term="hndl" label="Harvest Now, Decrypt Later (HNDL)" />, encrypted data stolen today could be unlocked years from now when quantum computers mature. <TermTip term="record_lifetime" label="Mosca's X + Y > Z" /> flags long-lived records that need urgent upgrades even if the breach happens later.
+      </PlainCallout>
       <div className="mb-5 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="relative overflow-hidden rounded-[var(--radius-card)] border border-line bg-gradient-to-br from-surface to-primary/10 p-6">
           <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan">Mosca&apos;s inequality</div>

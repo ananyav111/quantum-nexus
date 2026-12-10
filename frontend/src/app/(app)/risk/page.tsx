@@ -8,8 +8,10 @@ import { FileDown, Fingerprint, Settings2, Zap } from "lucide-react";
 import { download, useApi } from "@/lib/api";
 import type { Factor, SupplierRow } from "@/lib/types";
 import { RISK_COLORS, STATUS_META, cn, fmt } from "@/lib/utils";
+import { describeRisk } from "@/lib/glossary";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
+import { PlainCallout, TechnicalDisclosure, TermTip } from "@/components/glossary-tip";
 import { ChartTooltip, ConfidenceBadge, CritDots, DemoBanner, ErrorState, Loading, PageHeader, RiskBadge, Section, StatusBadge, TierBadge } from "@/components/qn";
 import { FactorBars } from "@/components/factor-bars";
 
@@ -64,6 +66,9 @@ export default function RiskPage() {
         }
       />
       <DemoBanner />
+      <PlainCallout title="How to read this ranking">
+        Suppliers at the top combine exposed legacy encryption (<TermTip term="rsa" label="RSA" /> / <TermTip term="ecc" label="ECC" />), critical business services, or missing proof. Click any row to see a plain-English reason and the exact drivers.
+      </PlainCallout>
       <div className="mb-5 grid gap-4 xl:grid-cols-3">
         <Section title="Risk distribution" description="Suppliers per 10-point band">
           <div className="h-48">
@@ -98,7 +103,7 @@ export default function RiskPage() {
             </ResponsiveContainer>
           </div>
         </Section>
-        <Section title="Critical dependencies" description="Vulnerable suppliers that are single points of failure">
+        <Section title="Critical dependencies" description={<>Vulnerable suppliers that are <TermTip term="spof" label="single points of failure" /></>}>
           <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
             {data.critical_dependencies.map((d) => (
               <button key={d.supplier_id} onClick={() => setSelId(d.supplier_id)} className="w-full rounded-lg border border-line bg-surface-2/40 p-2 text-left text-xs hover:border-critical/40">
@@ -144,8 +149,14 @@ export default function RiskPage() {
         {sel ? (
           <div className="xl:sticky xl:top-20 xl:self-start">
             <Section title={`#${sel.rank} ${sel.name}`} description={sel.explanation} action={<Link href={`/suppliers/${sel.id}`}><Button size="sm" variant="cyan"><Fingerprint /> Passport</Button></Link>}>
+              <div className="mb-3 rounded-lg border border-line-soft bg-surface-2/40 p-3 text-xs">
+                <div className="font-semibold text-ink">{describeRisk(sel.risk_score, sel.risk_category).headline}</div>
+                <p className="mt-1 text-ink-2">{describeRisk(sel.risk_score, sel.risk_category).summary}</p>
+              </div>
               <div className="mb-4 flex flex-wrap gap-2"><StatusBadge status={sel.status} /><RiskBadge category={sel.risk_category} score={sel.risk_score} /><ConfidenceBadge level={sel.confidence_level} score={sel.confidence_score} /></div>
-              <FactorBars factors={sel.factors} total={sel.risk_score} />
+              <TechnicalDisclosure title="8-factor risk breakdown" summary="Points contribution by factor">
+                <FactorBars factors={sel.factors} total={sel.risk_score} />
+              </TechnicalDisclosure>
               <div className="mt-4 border-t border-line pt-3">
                 <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-3">Recommended next actions</div>
                 <ol className="space-y-1.5 text-sm">{sel.recommended_actions.map((a, i) => <li key={i} className="flex gap-2"><span className="font-mono text-cyan">{i + 1}.</span>{a}</li>)}</ol>

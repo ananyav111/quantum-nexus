@@ -207,7 +207,7 @@ export function ChartTooltip({ active, payload, label, formatter }: { active?: b
   );
 }
 
-export function Section({ title, description, children, action, className }: { title: string; description?: string; children: React.ReactNode; action?: React.ReactNode; className?: string }) {
+export function Section({ title, description, children, action, className }: { title: string; description?: React.ReactNode; children: React.ReactNode; action?: React.ReactNode; className?: string }) {
   return (
     <div className={cn("rounded-[var(--radius-card)] border border-line bg-surface/80", className)}>
       <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-2">

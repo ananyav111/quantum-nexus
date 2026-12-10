@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { api, download, useApi } from "@/lib/api";
 import type { AssetRow, EventRow, EvidenceRow, Factor, SupplierRow } from "@/lib/types";
 import { CONF_COLORS, RISK_COLORS, SEVERITY_COLORS, cn, fmt } from "@/lib/utils";
+import { describeConfidence, describeExposure, describeRisk } from "@/lib/glossary";
 import { useMe } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +19,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tip } from "@/components/ui/tooltip";
+import { PlainCallout, TechnicalDisclosure, TermTip } from "@/components/glossary-tip";
 import { ChartTooltip, CritDots, DemoBanner, Empty, ErrorState, Kv, Loading, ScoreBar, Section, StatusBadge, TierBadge } from "@/components/qn";
 import { FactorBars } from "@/components/factor-bars";
 import { EvidenceUploadDialog } from "@/components/evidence-upload";
@@ -135,6 +137,9 @@ export default function PassportPage() {
         </div>
       </div>
       <DemoBanner show={s.is_demo} />
+      <PlainCallout title={`${describeRisk(sc.risk_score, sc.risk_category).headline} · ${describeConfidence(conf.score, conf.level).headline}`}>
+        {describeExposure(sc.open_vulnerable, sc.asset_total)} {describeConfidence(conf.score, conf.level).summary}
+      </PlainCallout>
 
       <Tabs defaultValue="overview">
         <TabsList className="flex-wrap">
@@ -148,7 +153,13 @@ export default function PassportPage() {
         <TabsContent value="overview">
           <div className="grid gap-4 xl:grid-cols-3">
             <Section title="Why this risk score?" description={sc.explanation} className="xl:col-span-1">
-              <FactorBars factors={sc.factors} total={sc.risk_score} />
+              <div className="mb-3 rounded-lg border border-line-soft bg-surface-2/40 p-3 text-xs">
+                <div className="font-semibold text-ink">{describeRisk(sc.risk_score, sc.risk_category).headline}</div>
+                <p className="mt-1 text-ink-2">{describeRisk(sc.risk_score, sc.risk_category).summary}</p>
+              </div>
+              <TechnicalDisclosure title="8-factor scoring weights & points" summary="Exact model contributions">
+                <FactorBars factors={sc.factors} total={sc.risk_score} />
+              </TechnicalDisclosure>
             </Section>
             <Section title="Recommended actions" description="Generated from evidence gaps, lifetime urgency, deadlines and dependencies">
               <ol className="space-y-2">
@@ -159,7 +170,7 @@ export default function PassportPage() {
                 ))}
               </ol>
               <div className="mt-4 rounded-lg border border-line p-3">
-                <div className="mb-1 flex items-center gap-2 text-xs font-semibold"><Hourglass className="size-3.5 text-cyan" /> Record lifetime (Mosca)</div>
+                <div className="mb-1 flex items-center gap-2 text-xs font-semibold"><Hourglass className="size-3.5 text-cyan" /> <TermTip term="record_lifetime" label="Record lifetime (Mosca)" /></div>
                 <p className="text-xs text-ink-2">{sc.lifetime.reason}</p>
                 <div className="mt-2 grid grid-cols-3 gap-2 text-center font-mono text-xs">
                   <div className="rounded bg-surface-2 p-1.5">X {sc.lifetime.x}y</div>
@@ -180,7 +191,7 @@ export default function PassportPage() {
               ) : <Empty title="No downstream business services" />}
               {sc.blast?.spof_for.length ? (
                 <div className="mt-3 rounded-lg border border-critical/30 bg-critical/5 p-3 text-xs">
-                  <b className="text-critical">Single point of failure</b> (no redundant path) for: {sc.blast.spof_for.map((x) => x.name).join(", ")}
+                  <b className="text-critical"><TermTip term="spof" label="Single point of failure" /></b> (no redundant path) for: {sc.blast.spof_for.map((x) => x.name).join(", ")}
                 </div>
               ) : null}
               <div className="mt-4 grid grid-cols-2 gap-3 text-xs">

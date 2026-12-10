@@ -7,8 +7,11 @@ import { toast } from "sonner";
 import { api, download, useApi } from "@/lib/api";
 import type { EventRow, Factor, Metrics, SupplierRow } from "@/lib/types";
 import { CONF_COLORS, RISK_COLORS, SEVERITY_COLORS, STATUS_META, TIER_SEQ, fmt } from "@/lib/utils";
+import { describeConfidence, describeRisk } from "@/lib/glossary";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { TermTip, useUxMode } from "@/components/glossary-tip";
+import { GuidedWorkflowStrip, RoleDashboardLens } from "@/components/role-overview";
 import { BarList, ChartTooltip, CritDots, DemoBanner, ErrorState, Loading, PageHeader, RiskBadge, ScoreBar, Section, SegmentBar, StatCard, StatusBadge, TierBadge } from "@/components/qn";
 
 interface Overview {
@@ -26,6 +29,7 @@ interface Overview {
 
 export default function OverviewPage() {
   const { data, error, loading, reload } = useApi<Overview>("/api/overview");
+  const [uxMode] = useUxMode();
   if (loading && !data) return <Loading label="Computing ecosystem posture" />;
   if (error || !data) return <ErrorState error={error ?? "No data"} retry={reload} />;
   const m = data.metrics;
@@ -42,6 +46,8 @@ export default function OverviewPage() {
   const tierItems = Object.entries(m.tier_distribution).map(([k, v], i) => ({ key: k, label: k, value: v, color: TIER_SEQ[Math.min(i + 1, TIER_SEQ.length - 1)] }));
   const confItems = ["high", "medium", "low", "unknown"].map((k) => ({ key: k, label: fmt.label(k), value: m.confidence_distribution[k] ?? 0, color: CONF_COLORS[k] }));
   const top = data.top_risky[0];
+  const atRiskSuppliers = (m.risk_distribution.critical ?? 0) + (m.risk_distribution.high ?? 0);
+  const confSummary = describeConfidence(m.avg_confidence, m.avg_confidence >= 80 ? "high" : m.avg_confidence >= 55 ? "medium" : "low");
 
   return (
     <div>
@@ -58,29 +64,64 @@ export default function OverviewPage() {
       />
       <DemoBanner show={data.is_demo} />
 
-      {/* 30-second answers */}
-      <div className="mb-6 grid gap-3 rounded-[var(--radius-card)] border border-line bg-gradient-to-br from-surface via-surface to-primary/5 p-5 md:grid-cols-5">
+      <RoleDashboardLens
+        metrics={m}
+        financial={fe}
+        topRisky={data.top_risky}
+        recentEvents={data.recent_events}
+        migrationSummary={data.migration_summary}
+      />
+
+      {/* 6 Level-1 Executive Questions */}
+      <div className="mb-6 grid gap-3 rounded-[var(--radius-card)] border border-line bg-gradient-to-br from-surface via-surface to-primary/5 p-5 md:grid-cols-2 xl:grid-cols-3">
         {[
-          { q: "How exposed are we?", a: `${fmt.num(m.open_vulnerable_assets)} quantum-vulnerable assets across ${m.total_suppliers} suppliers; ${m.critical_downstream_services} critical services potentially affected.`, href: "/network" },
-          { q: "Which suppliers concern us most?", a: top ? `${top.name} (risk ${top.risk_score.toFixed(0)}), then ${data.top_risky.slice(1, 3).map((s) => s.name).join(", ")}.` : "—", href: "/risk" },
-          { q: "How reliable is the evidence?", a: `Average confidence ${m.avg_confidence.toFixed(0)}/100; ${m.suppliers_incomplete_evidence} suppliers low/unknown.`, href: "/confidence" },
-          { q: "What is the financial exposure?", a: `${fmt.money(fe.planned, fe.currency)} planned vs ${fmt.money(fe.delayed, fe.currency)} if delayed (scenario estimates).`, href: "/financial" },
-          { q: "What should we do next?", a: data.recommended_actions[0]?.action ?? "—", href: data.recommended_actions[0]?.link ?? "/" },
+          {
+            q: "How quantum-ready is our organisation?",
+            a: `${m.migration_progress_pct.toFixed(0)}% of vulnerable cryptography migrated (${m.status_distribution.verified_ready ?? 0} verified-ready suppliers out of ${m.total_suppliers}).`,
+            href: "/upgrade-priorities",
+          },
+          {
+            q: "How many suppliers are at risk?",
+            a: `${atRiskSuppliers} suppliers rated Critical or High risk (${m.unassessed_suppliers} still unassessed and treated conservatively).`,
+            href: "/suppliers",
+          },
+          {
+            q: "Which suppliers are most dangerous?",
+            a: top ? `${top.name} (${describeRisk(top.risk_score, top.risk_category).headline.toLowerCase()}, ${top.risk_score.toFixed(0)}/100), followed by ${data.top_risky.slice(1, 3).map((s) => s.name).join(", ")}.` : "—",
+            href: "/risk",
+          },
+          {
+            q: "How reliable is our information?",
+            a: `${confSummary.headline} (${m.avg_confidence.toFixed(0)}/100 avg); ${m.suppliers_incomplete_evidence} suppliers have low or unknown proof.`,
+            href: "/confidence",
+          },
+          {
+            q: "What is the potential business impact?",
+            a: `${m.critical_downstream_services} critical services potentially affected; ${fmt.money(fe.planned, fe.currency)} planned vs ${fmt.money(fe.delayed, fe.currency)} if delayed.`,
+            href: "/financial",
+          },
+          {
+            q: "What should we do next?",
+            a: data.recommended_actions[0]?.action ?? "Review critical suppliers and schedule remediation waves.",
+            href: data.recommended_actions[0]?.link ?? "/upgrade-priorities",
+          },
         ].map((x) => (
-          <Link key={x.q} href={x.href} className="group rounded-xl p-2 transition-colors hover:bg-surface-2/60">
+          <Link key={x.q} href={x.href} className="group rounded-xl border border-transparent p-2.5 transition-colors hover:border-line-soft hover:bg-surface-2/60">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan">{x.q}</div>
             <div className="mt-1.5 text-sm leading-snug text-ink">{x.a}</div>
-            <div className="mt-1 flex items-center gap-1 text-[11px] text-ink-3 group-hover:text-cyan">Explore <ArrowRight className="size-3" /></div>
+            <div className="mt-1.5 flex items-center gap-1 text-[11px] text-ink-3 group-hover:text-cyan">Explore <ArrowRight className="size-3" /></div>
           </Link>
         ))}
       </div>
 
+      {uxMode === "guided" ? <GuidedWorkflowStrip /> : null}
+
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard delay={0} label="Total suppliers" value={m.total_suppliers} sub={`${m.supplier_tiers} tiers · ${m.shared_dependencies} shared`} icon={Users} href="/suppliers" accent="#3B82F6" />
         <StatCard delay={0.04} label="Assessed suppliers" value={m.assessed_suppliers} sub={`${m.assessment_coverage_pct}% coverage · ${m.unassessed_suppliers} pending`} icon={Layers} href="/suppliers?status=not_yet_assessed" accent="#22D3EE" />
-        <StatCard delay={0.08} label="Vulnerable assets" value={fmt.num(m.open_vulnerable_assets)} sub={`of ${fmt.num(m.crypto_assets)} cryptographic assets`} icon={Boxes} href="/evidence?tab=inventory" accent="#EF4444" />
+        <StatCard delay={0.08} label="Vulnerable assets" value={fmt.num(m.open_vulnerable_assets)} sub={`of ${fmt.num(m.crypto_assets)} cryptographic assets`} icon={Boxes} href="/evidence?tab=inventory" accent="#EF4444" tip="Digital locks (such as RSA or ECC) still active across suppliers that future quantum computers could break." />
         <StatCard delay={0.12} label="Critical dependencies" value={m.high_risk_dependencies} sub={`${m.critical_downstream_services} critical services potentially affected`} icon={ShieldAlert} href="/risk" accent="#F97316" tip="Suppliers rated Critical or High risk, and the count of criticality ≥4 applications/services reachable from suppliers with open vulnerable or unknown cryptography." />
-        <StatCard delay={0.16} label="Avg evidence confidence" value={`${m.avg_confidence.toFixed(0)}/100`} sub={`${m.confidence_distribution.high ?? 0} high · ${m.confidence_distribution.unknown ?? 0} unknown`} icon={Gauge} href="/confidence" accent="#F59E0B" />
+        <StatCard delay={0.16} label="Avg evidence confidence" value={`${m.avg_confidence.toFixed(0)}/100`} sub={`${m.confidence_distribution.high ?? 0} high · ${m.confidence_distribution.unknown ?? 0} unknown`} icon={Gauge} href="/confidence" accent="#F59E0B" tip="Measures how fresh, complete, and independently verified supplier proof is—kept separate from risk so missing evidence never looks safe." />
         <StatCard delay={0.2} label="Est. financial exposure" value={fmt.money(fe.planned, fe.currency)} sub={`Planned scenario · delayed ${fmt.money(fe.delayed, fe.currency)}`} icon={DollarSign} href="/financial" accent="#22C55E" tip="Scenario estimate from editable assumptions on the Financial Exposure page. Not a forecast." />
       </div>
 
@@ -100,7 +141,7 @@ export default function OverviewPage() {
           <div className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-3 text-center">
             <div><div className="text-lg font-semibold tabular">{m.graph_edges}</div><div className="text-[10px] uppercase text-ink-3">Dependencies</div></div>
             <div><div className="text-lg font-semibold tabular">{m.business_services}</div><div className="text-[10px] uppercase text-ink-3">Business services</div></div>
-            <div><div className="text-lg font-semibold tabular">{m.hndl_sensitive_assets}</div><div className="text-[10px] uppercase text-ink-3">HNDL-urgent assets</div></div>
+            <div><div className="text-lg font-semibold tabular">{m.hndl_sensitive_assets}</div><div className="text-[10px] uppercase text-ink-3"><TermTip term="hndl" label="HNDL-urgent" /></div></div>
           </div>
         </Section>
       </div>
@@ -164,7 +205,9 @@ export default function OverviewPage() {
                 <span className="w-5 font-mono text-xs text-ink-3">{i + 1}</span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-sm font-medium"><span className="truncate">{s.name}</span> <TierBadge tier={s.tier} /> <CritDots value={s.criticality} /></div>
-                  <div className="mt-0.5 truncate text-[11px] text-ink-3">Drivers: {s.top_factors.map((f) => f.label.toLowerCase()).join(" · ")}</div>
+                  <div className="mt-0.5 truncate text-[11px] text-ink-3">
+                    {uxMode === "guided" ? `${describeRisk(s.risk_score, s.risk_category).headline} · ` : ""}Drivers: {s.top_factors.map((f) => f.label.toLowerCase()).join(" · ")}
+                  </div>
                 </div>
                 <StatusBadge status={s.status} />
                 <RiskBadge category={s.risk_category} score={s.risk_score} />

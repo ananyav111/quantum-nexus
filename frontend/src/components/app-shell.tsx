@@ -4,8 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Activity, Atom, Bot, Briefcase, Building2, ChevronLeft, ChevronRight, DollarSign, FileText, FlaskConical, Gauge, Hourglass,
-  LayoutDashboard, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, X,
+  Activity, Atom, Bot, Briefcase, Building2, ChevronDown, ChevronLeft, ChevronRight, DollarSign, FileText, FlaskConical, Gauge, Hourglass,
+  LayoutDashboard, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, SlidersHorizontal, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -14,37 +14,55 @@ import { cn } from "@/lib/utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown";
 import { AnalystPanel } from "@/components/analyst-panel";
+import { useUxMode } from "@/components/glossary-tip";
 import { Loading } from "@/components/qn";
 
 export const MeContext = React.createContext<{ me: Me | null; refresh: () => Promise<void> }>({ me: null, refresh: async () => {} });
 export const useMe = () => React.useContext(MeContext);
 
-const NAV = [
-  { group: "Command", items: [{ href: "/", label: "Overview", icon: LayoutDashboard }] },
+const NAV: { group: string; badge?: string; collapsible?: boolean; items: { href: string; label: string; icon: React.ElementType; n?: number }[] }[] = [
   {
-    group: "Challenge areas",
+    group: "Executive",
+    items: [{ href: "/", label: "Overview", icon: LayoutDashboard }],
+  },
+  {
+    group: "01 · Discover",
     items: [
       { href: "/suppliers", label: "Partner Readiness", icon: ShieldCheck, n: 1 },
+      { href: "/evidence", label: "Evidence & Discovery", icon: FileText },
+    ],
+  },
+  {
+    group: "02 · Assess",
+    items: [
       { href: "/confidence", label: "Confidence", icon: Gauge, n: 2 },
       { href: "/record-lifetime", label: "Record Lifetime", icon: Hourglass, n: 3 },
+    ],
+  },
+  {
+    group: "03 · Understand",
+    items: [
       { href: "/network", label: "Network View", icon: Network, n: 4 },
       { href: "/risk", label: "Risk Ranking", icon: ListOrdered, n: 5 },
+    ],
+  },
+  {
+    group: "04 · Act",
+    items: [
       { href: "/upgrade-priorities", label: "Upgrade Priorities", icon: Route, n: 6 },
-    ],
-  },
-  {
-    group: "Business & monitoring",
-    items: [
       { href: "/financial", label: "Financial Exposure", icon: DollarSign },
-      { href: "/drift", label: "Drift Monitoring", icon: Activity },
       { href: "/simulator", label: "What-If Simulator", icon: FlaskConical },
-      { href: "/evidence", label: "Evidence & Reports", icon: FileText },
     ],
   },
   {
-    group: "Workspace",
+    group: "05 · Monitor",
+    items: [{ href: "/drift", label: "Drift Monitoring", icon: Activity }],
+  },
+  {
+    group: "Advanced & Governance",
+    collapsible: true,
     items: [
-      { href: "/settings", label: "Settings", icon: Settings },
+      { href: "/settings", label: "Settings & Models", icon: Settings },
       { href: "/brief", label: "Product Brief", icon: Briefcase },
     ],
   },
@@ -71,6 +89,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [analystOpen, setAnalystOpen] = React.useState(false);
+  const [advOpen, setAdvOpen] = React.useState(false);
+  const [uxMode, setUxMode] = useUxMode();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -126,37 +146,66 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex h-16 items-center justify-between px-4">
         <Logo collapsed={collapsed} />
       </div>
-      <div className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
-        {NAV.map((g) => (
-          <div key={g.group}>
-            {!collapsed ? <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-3">{g.group}</div> : <div className="mx-2 mb-2 h-px bg-line" />}
-            <div className="space-y-0.5">
-              {g.items.map((it) => {
-                const active = it.href === "/" ? pathname === "/" : pathname.startsWith(it.href);
-                const Icon = it.icon;
-                return (
-                  <Link
-                    key={it.href}
-                    href={it.href}
-                    onClick={() => setMobileOpen(false)}
-                    title={collapsed ? it.label : undefined}
-                    className={cn(
-                      "group relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] transition-colors",
-                      active ? "bg-gradient-to-r from-primary/20 to-transparent text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink"
-                    )}
+      <div className="flex-1 space-y-4 overflow-y-auto px-3 py-2">
+        {NAV.map((g) => {
+          const hasActive = g.items.some((it) => (it.href === "/" ? pathname === "/" : pathname.startsWith(it.href)));
+          const showGroup = !g.collapsible || collapsed || advOpen || hasActive;
+          return (
+            <div key={g.group}>
+              {!collapsed ? (
+                g.collapsible ? (
+                  <button
+                    type="button"
+                    onClick={() => setAdvOpen((o) => !o)}
+                    className="mb-1 flex w-full items-center justify-between px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-3 hover:text-ink-2"
                   >
-                    {active ? <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-cyan" /> : null}
-                    <Icon className={cn("size-4 shrink-0", active ? "text-cyan" : "text-ink-3 group-hover:text-ink-2")} />
-                    {!collapsed ? <span className="flex-1 truncate">{it.label}</span> : null}
-                    {!collapsed && "n" in it ? <span className="rounded border border-line px-1 font-mono text-[9px] text-ink-3">0{(it as { n: number }).n}</span> : null}
-                  </Link>
-                );
-              })}
+                    <span>{g.group}</span>
+                    {showGroup ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+                  </button>
+                ) : (
+                  <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-3">{g.group}</div>
+                )
+              ) : (
+                <div className="mx-2 mb-2 h-px bg-line" />
+              )}
+              {showGroup ? (
+                <div className="space-y-0.5">
+                  {g.items.map((it) => {
+                    const active = it.href === "/" ? pathname === "/" : pathname.startsWith(it.href);
+                    const Icon = it.icon;
+                    return (
+                      <Link
+                        key={it.href}
+                        href={it.href}
+                        onClick={() => setMobileOpen(false)}
+                        title={collapsed ? it.label : undefined}
+                        className={cn(
+                          "group relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] transition-colors",
+                          active ? "bg-gradient-to-r from-primary/20 to-transparent text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink"
+                        )}
+                      >
+                        {active ? <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-cyan" /> : null}
+                        <Icon className={cn("size-4 shrink-0", active ? "text-cyan" : "text-ink-3 group-hover:text-ink-2")} />
+                        {!collapsed ? <span className="flex-1 truncate">{it.label}</span> : null}
+                        {!collapsed && it.n !== undefined ? <span className="rounded border border-line px-1 font-mono text-[9px] text-ink-3">0{it.n}</span> : null}
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <div className="border-t border-line p-3">
+        <button
+          type="button"
+          onClick={() => setUxMode(uxMode === "guided" ? "technical" : "guided")}
+          className="mb-1 flex w-full items-center justify-between rounded-lg border border-line bg-surface-2/60 px-2.5 py-2 text-xs text-ink-2 hover:border-cyan/40 hover:text-ink sm:hidden"
+        >
+          <span className="flex items-center gap-2"><SlidersHorizontal className="size-3.5 text-cyan" /> View mode</span>
+          <span className="font-medium text-cyan">{uxMode === "guided" ? "Guided" : "Technical"}</span>
+        </button>
         <button onClick={() => setCollapsed((c) => !c)} className="hidden w-full items-center justify-center gap-2 rounded-lg py-1.5 text-xs text-ink-3 hover:bg-surface-2 hover:text-ink lg:flex">
           {collapsed ? <ChevronRight className="size-4" /> : <><ChevronLeft className="size-4" /> Collapse</>}
         </button>
@@ -167,25 +216,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <MeContext.Provider value={{ me, refresh }}>
       <TooltipProvider>
-        <div className="flex min-h-screen">
+        <div className="flex min-h-screen overflow-x-clip">
           <aside className={cn("sticky top-0 hidden h-screen shrink-0 border-r border-line bg-surface/60 backdrop-blur transition-[width] lg:block", collapsed ? "w-[68px]" : "w-60")}>{sidebar}</aside>
           {mobileOpen ? (
-            <div className="fixed inset-0 z-40 lg:hidden">
+            <div className="fixed inset-0 z-40 overflow-hidden lg:hidden">
               <div className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} />
-              <aside className="absolute left-0 top-0 h-full w-64 border-r border-line bg-surface">{sidebar}</aside>
+              <aside className="absolute left-0 top-0 h-full w-64 max-w-[85vw] overflow-x-hidden border-r border-line bg-surface">{sidebar}</aside>
             </div>
           ) : null}
           <div className="flex min-w-0 flex-1 flex-col">
-            <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-bg/80 px-4 backdrop-blur md:px-6">
+            <header className="sticky top-0 z-30 flex h-16 items-center gap-2 sm:gap-3 border-b border-line bg-bg/80 px-3 backdrop-blur md:px-6">
               <button className="rounded-lg p-2 text-ink-2 hover:bg-surface-2 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
                 {mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}
               </button>
               <DropdownMenu>
-                <DropdownMenuTrigger className="flex items-center gap-2 rounded-lg border border-line bg-surface-2/60 px-3 py-1.5 text-left hover:bg-surface-2">
-                  <Building2 className="size-4 text-cyan" />
+                <DropdownMenuTrigger className="flex items-center gap-2 rounded-lg border border-line bg-surface-2/60 px-2.5 py-1.5 text-left hover:bg-surface-2 sm:px-3">
+                  <Building2 className="size-4 shrink-0 text-cyan" />
                   <div className="leading-tight">
                     <div className="text-[10px] uppercase tracking-wider text-ink-3">Workspace</div>
-                    <div className="max-w-[180px] truncate text-sm font-medium">{me.organisation?.name ?? "Select"}</div>
+                    <div className="max-w-[125px] truncate text-sm font-medium sm:max-w-[180px]">{me.organisation?.name ?? "Select"}</div>
                   </div>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
@@ -208,6 +257,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </DropdownMenu>
               {me.organisation?.is_demo ? <span className="hidden rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-warning sm:inline">Demo data</span> : null}
               <div className="flex-1" />
+              <button
+                type="button"
+                onClick={() => setUxMode(uxMode === "guided" ? "technical" : "guided")}
+                title="Switch between beginner-friendly plain language and full technical methodology"
+                className="hidden items-center gap-1.5 rounded-lg border border-line bg-surface-2/60 px-2.5 py-1.5 text-xs text-ink-2 hover:border-cyan/40 hover:text-ink sm:flex"
+              >
+                <SlidersHorizontal className="size-3.5 text-cyan" />
+                <span>{uxMode === "guided" ? "Guided view" : "Technical view"}</span>
+              </button>
               <button onClick={() => setAnalystOpen(true)} className="flex items-center gap-2 rounded-lg border border-cyan/30 bg-cyan/10 px-3 py-1.5 text-sm text-cyan hover:bg-cyan/20">
                 <Bot className="size-4" /> <span className="hidden sm:inline">AI Analyst</span>
               </button>

@@ -7,6 +7,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, Info } from "lucide-react";
 import { useApi } from "@/lib/api";
 import { CONF_COLORS, fmt } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { PlainCallout, TechnicalDisclosure, TermTip } from "@/components/glossary-tip";
 import { BarList, ConfidenceBadge, CritDots, DemoBanner, ErrorState, Loading, PageHeader, RiskBadge, ScoreBar, Section, StatCard, TierBadge } from "@/components/qn";
 
 interface ConfResp {
@@ -47,6 +48,9 @@ export default function ConfidencePage() {
     <div>
       <PageHeader kicker="Confidence" challenge="02" title="Evidence Confidence Engine" description="How much can we trust what we know? Confidence is scored separately from risk from evidence source, verification, freshness, scope coverage, completeness and contradictions." />
       <DemoBanner />
+      <PlainCallout title="Why Confidence is separate from Risk">
+        <TermTip term="confidence_score" label="Confidence" /> measures how much we can trust a supplier&apos;s data. A supplier claiming to be safe with missing, expired, or contradictory proof is flagged here—never silently marked safe.
+      </PlainCallout>
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <StatCard label="Evidence coverage" value={`${data.coverage_pct}%`} sub="suppliers with any evidence" accent="#22D3EE" />
         <StatCard label="Average confidence" value={data.avg_confidence.toFixed(0)} sub="0–100" accent="#3B82F6" />
@@ -94,9 +98,11 @@ export default function ConfidencePage() {
               ))}
             </tbody>
           </table>
-          <div className="mt-3 text-[11px] text-ink-3">
-            Verification multipliers: {Object.entries(data.model.verification_multipliers).map(([k, v]) => `${k} ×${v}`).join(", ")}. Fresh ≤{data.model.fresh_days}d, zero at {data.model.stale_days}d. Edit in Settings.
-          </div>
+          <TechnicalDisclosure title="Scoring weights & decay rules" summary="Configurable evidence multipliers">
+            <p>
+              Verification multipliers: {Object.entries(data.model.verification_multipliers).map(([k, v]) => `${k} ×${v}`).join(", ")}. Fresh ≤{data.model.fresh_days}d, zero at {data.model.stale_days}d. Edit in Settings.
+            </p>
+          </TechnicalDisclosure>
         </Section>
         <Section title="Missing evidence" description="Highest-criticality gaps first">
           <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
