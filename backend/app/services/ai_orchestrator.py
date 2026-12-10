@@ -8,15 +8,16 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..engines import finance, scoring
+from ..engines import finance, predictive as predictive_engine, scoring
 from ..engines.defaults import SCHEDULER_DEFAULTS
 from ..engines.industries import get_industry_template
 from ..engines.rag import RetrievedChunk, rank_chunks, sanitize_untrusted_text
 from ..engines.scoring import STATUS_LABELS
-from ..engines.whatif import apply as apply_whatif
+from ..engines.whatif import apply as apply_whatif, run as run_whatif
 from ..models import (
     CryptoDiscovery,
     DiscoveredSupplier,
+    EarlyWarningAlert,
     Entity,
     EvidenceTask,
     MigrationPlan,
@@ -25,6 +26,7 @@ from ..models import (
     Organisation,
     RagChunk,
     RagDocument,
+    RiskSnapshot,
 )
 from ..security import Principal
 from ..services.ai_providers import synthesise_with_fallback
@@ -111,17 +113,21 @@ def _format_mode_text(
     mode: str,
     facts: list[str],
     assumptions: list[str],
+    predictions: list[str] | None = None,
     recommendations: list[str],
     missing_info: list[str],
     kb_hits: list[RetrievedChunk],
     learn_more: list[dict[str, str]],
 ) -> str:
     parts: list[str] = []
+    predictions = predictions or []
     if mode == "beginner":
         parts.append("Plain-English Summary:")
         parts.append(facts[0] if facts else "Reviewing available workspace and PQC knowledge records.")
         if len(facts) > 1:
             parts.append("\nVerified Facts:\n" + "\n".join(f"- {f}" for f in facts[1:]))
+        if predictions:
+            parts.append("\nProjected Trends & Scenarios (Estimates, Not Guarantees):\n" + "\n".join(f"- {p}" for p in predictions))
         if assumptions:
             parts.append("\nWhat Is Assumed (Not Yet Proven):\n" + "\n".join(f"- {a}" for a in assumptions))
         if recommendations:
@@ -134,6 +140,8 @@ def _format_mode_text(
         parts.append("Executive Takeaway:\n" + " ".join(facts[:2]))
         if len(facts) > 2:
             parts.append("\nKey Verified Indicators:\n" + "\n".join(f"- {f}" for f in facts[2:6]))
+        if predictions:
+            parts.append("\nPredictive Outlook:\n" + "\n".join(f"- {p}" for p in predictions[:4]))
         if recommendations:
             parts.append("\nPriority Actions:\n" + "\n".join(f"- {r}" for r in recommendations[:4]))
         if assumptions or missing_info:
@@ -141,6 +149,8 @@ def _format_mode_text(
             parts.append("\nAssumptions & Evidence Gaps:\n" + "\n".join(f"- {c}" for c in caveats))
     else:  # analyst
         parts.append("Verified Facts (Workspace & Standards):\n" + "\n".join(f"- {f}" for f in facts))
+        if predictions:
+            parts.append("\nPredictive Model Signals & Projections:\n" + "\n".join(f"- {p}" for p in predictions))
         if assumptions:
             parts.append("\nModel & Analytical Assumptions:\n" + "\n".join(f"- {a}" for a in assumptions))
         if missing_info:
@@ -181,6 +191,7 @@ def answer_question(
 
     facts: list[str] = []
     assumptions: list[str] = []
+    predictions: list[str] = []
     recommendations: list[str] = []
     missing_info: list[str] = []
     refs: list[dict[str, Any]] = []
@@ -282,6 +293,92 @@ def answer_question(
         refs.append(_ref("supplier", sid, s.name, f"/suppliers/{sid}"))
         if s.entity_id:
             refs.append(_ref("network", s.entity_id, f"Network view — {s.name}", f"/network?focus={s.entity_id}"))
+
+    # 4a. Phase 6: Emerging risk forecast, data sufficiency, & early warnings
+    elif re.search(r"(next\s*(3|6|12|six|twelve)?\s*months|emerging\s*risk|forecast|sufficient.*data|readiness\s*changed|early\s*warning|future\s*risk)", q):
+        intent = "emerging_risks_forecast"
+        snaps = [
+            {"date": r.captured_on.isoformat(), "avg_risk": r.avg_risk, "avg_confidence": r.avg_confidence, "migration_progress": r.readiness_pct, "readiness_pct": r.readiness_pct, "vulnerable_assets": r.vulnerable_assets}
+            for r in db.scalars(select(RiskSnapshot).where(RiskSnapshot.organisation_id == principal.organisation_id).order_by(RiskSnapshot.captured_on))
+        ]
+        ev_tasks = list(db.scalars(select(EvidenceTask).where(EvidenceTask.organisation_id == principal.organisation_id)))
+        assets_dicts = [{"asset_name": a.name, "algorithm": a.algorithm, "quantum_vulnerable": a.quantum_vulnerable, "migration_status": a.migration_status, "cert_expires_at": a.cert_expires_at} for a in all_assets]
+        analysis = predictive_engine.run_predictive_analysis(
+            snapshots=snaps,
+            assets=assets_dicts,
+            total_suppliers=m["total_suppliers"],
+            assessed_suppliers=m["assessed_suppliers"],
+            critical_suppliers=sum(1 for s in snap.suppliers.values() if s.criticality >= 4),
+            high_risk_suppliers=sum(1 for sc in scores.values() if sc.risk_category in ("critical", "high")),
+            ev_tasks_total=len(ev_tasks),
+            ev_tasks_approved=sum(1 for t in ev_tasks if t.status == "approved"),
+            horizon_months=6,
+        )
+        open_ew = list(db.scalars(select(EarlyWarningAlert).where(EarlyWarningAlert.organisation_id == principal.organisation_id, EarlyWarningAlert.status.notin_(["resolved", "dismissed"]))))
+        facts.append(f"{snap.organisation_name} has {len(snaps)} historical risk snapshot(s) and {len(open_ew)} open early warning alert(s).")
+        if analysis["sufficient_data"]:
+            for f in analysis["forecasts"][:4]:
+                predictions.append(f"[{f['title']} — {f['horizon']} ({f['confidence_level']} conf.)] {f['prediction']}")
+        else:
+            missing_info.append(f"Insufficient historical snapshot data ({len(snaps)} recorded; at least 3 dated snapshots required for time-series regression).")
+            predictions.append(f"Rule-based observation only (insufficient trend history): {analysis['summary']}")
+        for ew in open_ew[:3]:
+            facts.append(f"Early Warning [{ew.severity.upper()}]: {ew.title}")
+        assumptions.extend(analysis["assumptions"][:2])
+        recommendations.extend([f["recommended_action"] for f in analysis["forecasts"][:2]] or ["Capture periodic snapshots and evaluate Early Warnings regularly."])
+        refs.extend([_ref("page", 0, "Predictive & Early Warnings", "/predictive"), _ref("page", 0, "Digital Twin", "/twin")])
+
+    # 4b. Phase 6: Dependency propagation, largest dependency weakness, & service-connected suppliers
+    elif re.search(r"(largest\s*(dependency|impact|risk)|biggest\s*weakness|connected\s*to|depend\s*on\s*vulnerable|propagation|propagat)", q):
+        intent = "dependency_propagation_risk"
+        prop = predictive_engine.propagate_risk(snap, scores)
+        prop_nodes = prop["nodes"]
+        if not prop_nodes:
+            missing_info.append(f"No dependency graph nodes exist yet in {snap.organisation_name}.")
+            recommendations.append("Map business services, applications, and suppliers in Guided Onboarding or Network View.")
+        else:
+            svcs = [n for n in snap.nodes.values() if n.entity_type == "business_service" and n.name.lower() in q]
+            if svcs:
+                target_svc = svcs[0]
+                pnode = next((x for x in prop_nodes if x["node_id"] == target_svc.id), None)
+                facts.append(f"Business service '{target_svc.name}' has combined propagated exposure {pnode['combined_risk'] if pnode else 0}/100 ({pnode['risk_category'] if pnode else 'low'}).")
+                if pnode and pnode["propagated_from"]:
+                    for src in pnode["propagated_from"][:5]:
+                        pnames = " -> ".join(pt["name"] for pt in src.get("path", []))
+                        facts.append(f"Connected upstream driver '{src['source_name']}' contributes {src['propagated_score']}/100 along path: {pnames}.")
+                else:
+                    missing_info.append(f"No upstream vulnerable suppliers are linked to '{target_svc.name}' yet.")
+            else:
+                top_prop = sorted(prop_nodes, key=lambda x: (-x["indirect_risk"], -x["combined_risk"]))[:5]
+                top_sup = sorted(scores.values(), key=lambda x: -(x.blast.score if x.blast else 0))[:3]
+                if top_sup:
+                    s0 = snap.suppliers[top_sup[0].supplier_id]
+                    facts.append(f"Largest supplier blast radius: '{s0.name}' (blast {top_sup[0].blast.score if top_sup[0].blast else 0}/100, risk {top_sup[0].risk_score}/100).")
+                    refs.append(_ref("supplier", s0.id, s0.name, f"/suppliers/{s0.id}"))
+                for pn in top_prop[:3]:
+                    if pn["propagated_from"]:
+                        p0 = pn["propagated_from"][0]
+                        pnames = " -> ".join(pt["name"] for pt in p0.get("path", []))
+                        facts.append(f"{pn['name']} ({pn['entity_type'].replace('_', ' ')}): direct risk {pn['direct_risk']}, indirect propagated risk {pn['indirect_risk']} via {p0['source_name']} ({pnames}).")
+            predictions.append("Propagated risk scores model potential operational cascade if an upstream vulnerable node fails or is delayed, without claiming confirmed compromise.")
+            assumptions.append("Propagation uses simple-path attenuation (0.72 per hop) to avoid cycle loops and diamond-path double-counting.")
+            recommendations.append("Inspect Direct vs Indirect risk paths in Predictive Risk Propagation and Network Map.")
+        refs.extend([_ref("page", 0, "Network Map", "/network"), _ref("page", 0, "Risk Propagation", "/predictive?tab=propagation")])
+
+    # 4c. Phase 6: Non-persistent What-If impact when critical supplier fails or migrates
+    elif re.search(r"(what\s*happens\s*if|most\s*critical\s*supplier|if\s+our.*supplier\s*(fails|unavailable)|which\s*suppliers\s*support\s*our\s*most\s*critical)", q) and snap.suppliers:
+        intent = "critical_supplier_whatif"
+        crit_sup = max(snap.suppliers.values(), key=lambda s: (s.criticality, scores[s.id].blast.score if s.id in scores and scores[s.id].blast else 0, scores[s.id].risk_score if s.id in scores else 0))
+        res = run_whatif(snap, scores, [{"type": "supplier_unavailable", "supplier_id": crit_sup.id}], dict(SCHEDULER_DEFAULTS), dict(snap.financial_defaults))
+        facts.append(f"Highest-criticality supplier evaluated: '{crit_sup.name}' (criticality {crit_sup.criticality}/5, baseline risk {scores[crit_sup.id].risk_score}/100).")
+        if res["disrupted_services"]:
+            predictions.append(f"[SIMULATED OUTAGE] If {crit_sup.name} becomes unavailable, {len(res['disrupted_services'])} downstream node(s) are disrupted: {', '.join(res['disrupted_services'][:6])}.")
+        else:
+            missing_info.append(f"No downstream business services are mapped under '{crit_sup.name}' yet.")
+        predictions.append(f"[SIMULATED METRICS] Average ecosystem risk shifts from {res['baseline']['avg_risk']} to {res['simulated']['avg_risk']}; MILP residual risk moves to {res['simulated']['migration']['residual_risk_pct']}%.")
+        assumptions.append("What-If scenarios are non-persistent simulations based on mapped dependencies and do not mutate real records.")
+        recommendations.append(f"Compare replacement and early-migration scenarios for {crit_sup.name} in the What-If Simulator and Digital Twin.")
+        refs.extend([_ref("page", 0, "What-If Simulator", f"/simulator?supplier_id={crit_sup.id}"), _ref("page", 0, "Digital Twin", "/twin")])
 
     # 5a. Phase 5: Unverified suppliers (staged discoveries + unverified existing suppliers)
     elif re.search(r"(not been verified|unverified.*supplier|supplier.*unverified|which suppliers.*verified)", q):
@@ -587,6 +684,7 @@ def answer_question(
         mode=mode,
         facts=facts,
         assumptions=assumptions,
+        predictions=predictions,
         recommendations=recommendations,
         missing_info=missing_info,
         kb_hits=kb_hits,
@@ -616,6 +714,7 @@ def answer_question(
             "mode": mode,
             "FACTS": facts,
             "ASSUMPTIONS": assumptions,
+            "PREDICTIONS": predictions,
             "RECOMMENDATIONS": recommendations,
             "MISSING_INFO": missing_info,
             "AUTHORITATIVE_EXCERPTS": [{"title": k.title, "section": k.section, "publisher": k.publisher, "excerpt": k.content[:500]} for k in kb_hits[:3]],
@@ -642,6 +741,7 @@ def answer_question(
         "answer": ai_res.text,
         "facts": facts,
         "assumptions": assumptions,
+        "predictions": predictions,
         "recommendations": recommendations,
         "missing_info": missing_info,
         "learn_more": learn_more,

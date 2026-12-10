@@ -106,6 +106,20 @@ ROUTE_REGISTRY: list[dict[str, Any]] = [
         "keywords": ["record lifetime", "lifetime", "mosca", "रिकॉर्ड अवधि", "ದಾಖಲೆ ಅವಧಿ"],
     },
     {
+        "key": "twin",
+        "route": "/twin",
+        "label": {"en": "Quantum Readiness Digital Twin", "hi": "डिजिटल ट्विन", "kn": "ಡಿಜಿಟಲ್ ಟ್ವಿನ್"},
+        "permission": "read",
+        "keywords": ["digital twin", "ecosystem twin", "readiness twin", "डिजिटल ट्विन", "ಡಿಜಿಟಲ್ ಟ್ವಿನ್"],
+    },
+    {
+        "key": "predictive",
+        "route": "/predictive",
+        "label": {"en": "Predictive Intelligence & Early Warnings", "hi": "पूर्वानुमान और प्रारंभिक चेतावनी", "kn": "ಮುನ್ಸೂಚನೆ ಮತ್ತು ಮುನ್ನೆಚ್ಚರಿಕೆ"},
+        "permission": "read",
+        "keywords": ["early warning", "early warnings", "predictive", "predictive intelligence", "risk forecast", "risk propagation", "प्रारंभिक चेतावनी", "ಮುನ್ನೆಚ್ಚರಿಕೆ"],
+    },
+    {
         "key": "network",
         "route": "/network",
         "label": {"en": "Supplier Network Map", "hi": "सप्लायर नेटवर्क मैप", "kn": "ಪೂರೈಕೆದಾರ ನೆಟ್‌ವರ್ಕ್ ನಕ್ಷೆ"},

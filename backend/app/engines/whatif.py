@@ -21,6 +21,11 @@ SCENARIOS = {
     "new_vulnerability": "A new cryptographic vulnerability is discovered in a supplier library",
     "evidence_expires": "Supplier evidence expires",
     "crqc_earlier": "CRQC scenario arrives earlier",
+    "mark_rsa_for_migration": "All RSA assets migrate / enter remediation",
+    "migrate_critical_first": "Migrate highest-criticality applications & suppliers first",
+    "cert_expiry_before_migration": "Certificates expire before planned PQC migration",
+    "replace_supplier": "Replace a high-risk supplier with a PQC-ready alternative",
+    "budget_increase": "Increase migration budget & engineering capacity",
 }
 
 _next_id = [10_000_000]
@@ -41,7 +46,7 @@ def apply(snap: Snapshot, changes: list[dict], sched_params: dict, fin_assumptio
         kind = ch.get("type")
         sid = ch.get("supplier_id")
         s = sim.suppliers.get(sid) if sid is not None else None
-        if kind in {"supplier_misses_deadline", "supplier_unavailable", "shared_dependency_vulnerable", "cloud_compat_failure", "new_vulnerability", "evidence_expires"} and s is None:
+        if kind in {"supplier_misses_deadline", "supplier_unavailable", "shared_dependency_vulnerable", "cloud_compat_failure", "new_vulnerability", "evidence_expires", "replace_supplier"} and s is None:
             raise ValueError(f"Scenario '{kind}' requires a valid supplier_id")
         if kind == "supplier_misses_deadline":
             delay = int(ch.get("delay_months", 6))
@@ -98,6 +103,54 @@ def apply(snap: Snapshot, changes: list[dict], sched_params: dict, fin_assumptio
             scen = sim.lifetime_scenario["scenarios"][sim.lifetime_scenario["active"]]
             scen["z_years"] = max(1.0, scen["z_years"] - years)
             notes.append(f"CRQC scenario brought forward by {years:g} years (Z = {scen['z_years']:g}).")
+        elif kind == "mark_rsa_for_migration":
+            target_status = ch.get("target_status", "migrated")
+            if target_status not in {"in_progress", "migrated"}:
+                target_status = "migrated"
+            affected_count = 0
+            for sup_item in sim.suppliers.values():
+                if sid is not None and sup_item.id != sid:
+                    continue
+                for a in sup_item.assets:
+                    if "rsa" in (a.algorithm or "").lower() and a.open_vulnerability:
+                        a.migration_status = target_status
+                        affected_count += 1
+            notes.append(f"Marked {affected_count} open RSA asset(s) as '{target_status}' across {'selected supplier' if sid else 'all suppliers'}.")
+        elif kind == "migrate_critical_first":
+            crit_sups = sorted([sup_item for sup_item in sim.suppliers.values() if sup_item.criticality >= 4], key=lambda x: -x.criticality)[:5]
+            moved = 0
+            for sup_item in crit_sups:
+                for a in sup_item.assets:
+                    if a.open_vulnerability:
+                        a.migration_status = "migrated"
+                        moved += 1
+            notes.append(f"Prioritised top {len(crit_sups)} critical supplier(s); simulated completion of {moved} vulnerable asset(s).")
+        elif kind == "cert_expiry_before_migration":
+            targets = [s] if s is not None else [sup_item for sup_item in sim.suppliers.values() if any(a.asset_type == "certificate" for a in sup_item.assets)]
+            expired_n = 0
+            for sup_item in targets:
+                for a in sup_item.assets:
+                    if a.asset_type == "certificate":
+                        a.cert_expires_at = sim.now - timedelta(days=5)
+                        expired_n += 1
+                for ev in sup_item.evidence:
+                    if "cert" in ev.evidence_type or "scan" in ev.evidence_type:
+                        ev.expires_at = sim.now - timedelta(days=5)
+            notes.append(f"Simulated {expired_n} certificate asset(s) expiring prior to migration across {len(targets)} supplier(s).")
+        elif kind == "replace_supplier":
+            replaced_assets = 0
+            for a in s.assets:
+                if a.open_vulnerability:
+                    a.algorithm = "ML-KEM-768" if a.usage in {"key_exchange", "encryption"} else "ML-DSA-65"
+                    a.quantum_vulnerable = False
+                    a.migration_status = "verified"
+                    replaced_assets += 1
+            fa["supplier_coordination_cost_per_supplier"] = fa.get("supplier_coordination_cost_per_supplier", 25000) * 1.2
+            notes.append(f"Simulated replacing {s.name} with a PQC-ready alternative ({replaced_assets} asset(s) upgraded; +20% supplier transition cost assumed).")
+        elif kind == "budget_increase":
+            pct = float(ch.get("percent", 30)) / 100
+            sp["monthly_capacity_hours"] = sp["monthly_capacity_hours"] * (1 + pct)
+            notes.append(f"Increased migration engineering capacity & budget allocation by {pct:.0%}.")
         else:
             raise ValueError(f"Unknown scenario type '{kind}'")
     return sim, sp, fa, notes

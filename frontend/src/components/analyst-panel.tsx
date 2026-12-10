@@ -151,6 +151,7 @@ export function AnalystPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                   fallbackReason={item.fallback_reason}
                   facts={item.facts}
                   assumptions={item.assumptions}
+                  predictions={item.predictions}
                   recommendations={item.recommendations}
                   missingInfo={item.missing_info}
                   learnMore={item.learn_more}

@@ -644,3 +644,60 @@ class EvidenceTask(TimestampMixin, Base):
     reviewer_notes: Mapped[str] = mapped_column(Text, default="")
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     version_history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: Early Warnings, Predictive Analytics, Saved What-If Scenarios
+# ---------------------------------------------------------------------------
+class EarlyWarningAlert(TimestampMixin, Base):
+    __tablename__ = "early_warning_alerts"
+    __table_args__ = (UniqueConstraint("organisation_id", "alert_key", name="uq_early_warning_org_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    alert_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    category: Mapped[str] = mapped_column(String(60), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[str] = mapped_column(String(20), default="medium", index=True)  # informational | low | medium | high | critical
+    status: Mapped[str] = mapped_column(String(20), default="new", index=True)  # new | acknowledged | investigating | resolved | dismissed
+    confidence_level: Mapped[str] = mapped_column(String(20), default="medium")
+    affected_asset_name: Mapped[str] = mapped_column(String(255), default="")
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"), index=True)
+    application_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entities.id", ondelete="SET NULL"))
+    service_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entities.id", ondelete="SET NULL"))
+    supporting_evidence: Mapped[str] = mapped_column(Text, default="")
+    missing_info: Mapped[str] = mapped_column(Text, default="")
+    recommended_action: Mapped[str] = mapped_column(Text, default="")
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewer_notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class PredictionSnapshot(TimestampMixin, Base):
+    __tablename__ = "prediction_snapshots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    horizon_months: Mapped[int] = mapped_column(Integer, default=6)
+    sufficient_data: Mapped[bool] = mapped_column(Boolean, default=False)
+    methodology: Mapped[str] = mapped_column(String(120), default="")
+    confidence_level: Mapped[str] = mapped_column(String(20), default="low")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    forecasts: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    assumptions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    limitations: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class SimulationScenario(TimestampMixin, Base):
+    __tablename__ = "simulation_scenarios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    changes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    baseline_summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    simulated_summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    delta_summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    notes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

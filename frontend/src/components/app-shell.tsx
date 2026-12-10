@@ -10,7 +10,7 @@ import {
   BrainCircuit,
   Mic,
   Compass,
-  Radar, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, SlidersHorizontal, X,
+  Radar, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, SlidersHorizontal, TrendingUp, Layers, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -52,6 +52,7 @@ const NAV: { group: string; badge?: string; collapsible?: boolean; items: { href
     group: "03 · Understand",
     items: [
       { href: "/network", label: "Network View", icon: Network, n: 4 },
+      { href: "/twin", label: "Digital Twin", icon: Layers },
       { href: "/risk", label: "Risk Ranking", icon: ListOrdered, n: 5 },
       { href: "/assistant", label: "AI Assistant", icon: BrainCircuit },
       { href: "/voice", label: "Voice Assistant", icon: Mic },
@@ -67,7 +68,10 @@ const NAV: { group: string; badge?: string; collapsible?: boolean; items: { href
   },
   {
     group: "05 · Monitor",
-    items: [{ href: "/drift", label: "Drift Monitoring", icon: Activity }],
+    items: [
+      { href: "/predictive", label: "Predictive & Warnings", icon: TrendingUp },
+      { href: "/drift", label: "Drift Monitoring", icon: Activity },
+    ],
   },
   {
     group: "Advanced & Governance",

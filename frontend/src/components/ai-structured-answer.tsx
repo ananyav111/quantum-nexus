@@ -14,6 +14,7 @@ import {
   Lightbulb,
   ThumbsDown,
   ThumbsUp,
+  TrendingUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { AiCitation, AiMode, AiProposedAction, AiWorkspaceRef } from "@/lib/types";
@@ -30,6 +31,7 @@ export interface StructuredAnswerProps {
   fallbackReason?: string;
   facts?: string[];
   assumptions?: string[];
+  predictions?: string[];
   recommendations?: string[];
   missingInfo?: string[];
   learnMore?: { term: string; explanation: string }[];
@@ -59,6 +61,7 @@ export function AiStructuredAnswer({
   fallbackReason,
   facts = [],
   assumptions = [],
+  predictions = [],
   recommendations = [],
   missingInfo = [],
   learnMore = [],
@@ -87,7 +90,7 @@ export function AiStructuredAnswer({
   };
 
   const mMeta = MODE_BADGE[mode] ?? MODE_BADGE.beginner;
-  const hasStructured = facts.length > 0 || assumptions.length > 0 || recommendations.length > 0 || missingInfo.length > 0;
+  const hasStructured = facts.length > 0 || assumptions.length > 0 || predictions.length > 0 || recommendations.length > 0 || missingInfo.length > 0;
 
   return (
     <div className="space-y-2.5 text-xs">
@@ -171,6 +174,22 @@ export function AiStructuredAnswer({
                 {facts.map((f, i) => (
                   <li key={i} className="leading-relaxed">
                     • {f}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {predictions.length > 0 ? (
+            <div className="rounded-lg border border-purple-500/30 bg-purple-500/10 p-2.5">
+              <div className="mb-1 flex items-center gap-1.5 font-semibold text-purple-300">
+                <TrendingUp className="size-3.5" />
+                <span>Predictive Outlook &amp; Simulated Estimates</span>
+              </div>
+              <ul className="space-y-1 text-ink">
+                {predictions.map((p, i) => (
+                  <li key={i} className="leading-relaxed">
+                    • {p}
                   </li>
                 ))}
               </ul>

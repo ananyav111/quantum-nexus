@@ -231,6 +231,7 @@ export interface AiAnswer {
   answer: string;
   facts: string[];
   assumptions: string[];
+  predictions?: string[];
   recommendations: string[];
   missing_info: string[];
   learn_more?: { term: string; explanation: string }[];
@@ -547,4 +548,182 @@ export interface EvidenceTaskRow {
     findings_count: number;
   }[];
   created_at: string;
+}
+
+export interface EarlyWarningAlertRow {
+  id: number;
+  alert_key: string;
+  category: string;
+  category_label: string;
+  title: string;
+  description: string;
+  severity: "informational" | "low" | "medium" | "high" | "critical";
+  status: "new" | "acknowledged" | "investigating" | "resolved" | "dismissed";
+  confidence_level: string;
+  affected_asset_name: string;
+  supplier_id: number | null;
+  supplier_name: string;
+  application_entity_id: number | null;
+  service_entity_id: number | null;
+  supporting_evidence: string;
+  missing_info: string;
+  recommended_action: string;
+  detected_at: string;
+  updated_at: string;
+  reviewer_notes: string;
+}
+
+export interface EarlyWarningsResp {
+  alerts: EarlyWarningAlertRow[];
+  summary: {
+    total: number;
+    critical: number;
+    high: number;
+    new: number;
+    categories: Record<string, string>;
+    statuses: string[];
+  };
+}
+
+export interface PropagationPathItem {
+  source_id: number;
+  source_name: string;
+  propagated_score: number;
+  hops: number;
+  path: { id: number; name: string; entity_type: string }[];
+  why: string;
+}
+
+export interface PropagationNode {
+  node_id: number;
+  name: string;
+  entity_type: string;
+  supplier_id: number | null;
+  criticality: number;
+  direct_risk: number;
+  indirect_risk: number;
+  combined_risk: number;
+  risk_category: "critical" | "high" | "medium" | "low";
+  propagated_from: PropagationPathItem[];
+  downstream_impacted_count: number;
+  downstream_nodes: { id: number; name: string; entity_type: string; hops: number }[];
+  mitigation_actions: string[];
+}
+
+export interface PropagationResponse {
+  nodes: PropagationNode[];
+  summary: {
+    total_evaluated: number;
+    direct_high_or_critical: number;
+    indirect_high_or_critical: number;
+    max_depth: number;
+    attenuation: number;
+  };
+  disclaimer: string;
+}
+
+export interface ForecastItem {
+  key: string;
+  title: string;
+  prediction: string;
+  current_value: number | null;
+  projected_value: number | null;
+  horizon: string;
+  sufficient_data: boolean;
+  supporting_data: string;
+  methodology: string;
+  confidence_level: string;
+  assumptions: string[];
+  limitations: string[];
+  recommended_action: string;
+}
+
+export interface ForecastResponse {
+  prediction_id?: number;
+  generated_at?: string;
+  horizon_months: number;
+  sufficient_data: boolean;
+  snapshot_count: number;
+  confidence_level: string;
+  methodology: string;
+  summary: string;
+  required_data?: string;
+  series: { date: string; avg_risk: number; avg_confidence: number; readiness_pct?: number; migration_progress?: number; vulnerable_assets: number }[];
+  projected_point?: { date_label: string; avg_risk: number; avg_confidence: number; migration_progress: number; vulnerable_assets: number; horizon_months: number };
+  forecasts: ForecastItem[];
+  assumptions: string[];
+  limitations: string[];
+}
+
+export interface SavedSimulationRow {
+  id: number;
+  name: string;
+  description: string;
+  changes: Record<string, unknown>[];
+  baseline_summary: { avg_risk: number; open_vulnerable_assets: number; critical_downstream_services: number; migration: { residual_risk_pct: number } };
+  simulated_summary: { avg_risk: number; open_vulnerable_assets: number; critical_downstream_services: number; migration: { residual_risk_pct: number } };
+  delta_summary: { avg_risk_delta: number; open_vulnerable_delta: number; residual_risk_delta: number; affected_supplier_count: number; disrupted_service_count: number };
+  notes: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DigitalTwinLayerNode {
+  entity_id: number;
+  name: string;
+  entity_type: string;
+  criticality: number;
+  supplier_id: number | null;
+  direct_risk: number;
+  indirect_risk: number;
+  combined_risk: number;
+  risk_category: string;
+  confidence_level: string;
+  industry: string;
+  propagated_paths: string[][];
+}
+
+export interface DigitalTwinResponse {
+  organisation: string;
+  industry: string;
+  is_demo: boolean;
+  generated_at: string;
+  summary: {
+    avg_risk: number;
+    avg_confidence: number;
+    readiness_pct: number;
+    suppliers_total: number;
+    services_total: number;
+    applications_total: number;
+    crypto_assets_total: number;
+    vulnerable_crypto_open: number;
+    pqc_ready_assets: number;
+    evidence_completion_pct: number;
+    open_early_warnings: number;
+  };
+  layers: {
+    business_service: DigitalTwinLayerNode[];
+    application: DigitalTwinLayerNode[];
+    supplier: DigitalTwinLayerNode[];
+    infrastructure: DigitalTwinLayerNode[];
+  };
+  edges: { id: number; source: number; target: number; relationship_type: string; criticality: number; strength: number }[];
+  algorithms: { algorithm: string; count: number; quantum_vulnerable: boolean }[];
+  high_risk_paths: { target_node_id: number; target_name: string; target_type: string; source_name: string; propagated_risk: number; path_names: string[] }[];
+  early_warnings: EarlyWarningAlertRow[];
+  forecast: ForecastResponse;
+  saved_scenarios: { id: number; name: string; description: string; updated_at: string }[];
+  simulation_overlay: {
+    scenario_id: number;
+    name: string;
+    description: string;
+    baseline: Record<string, unknown>;
+    simulated: Record<string, unknown>;
+    supplier_deltas: { supplier_id: number; name: string; baseline: number; simulated: number; delta: number }[];
+    disrupted_services: string[];
+    notes: string[];
+    is_simulated: boolean;
+    disclaimer: string;
+  } | null;
+  disclaimer: string;
 }
