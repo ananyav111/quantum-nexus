@@ -152,6 +152,7 @@ export function AnalystPanel({ open, onOpenChange }: { open: boolean; onOpenChan
                   facts={item.facts}
                   assumptions={item.assumptions}
                   predictions={item.predictions}
+                  optimisationResults={item.optimisation_results}
                   recommendations={item.recommendations}
                   missingInfo={item.missing_info}
                   learnMore={item.learn_more}

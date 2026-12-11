@@ -701,3 +701,79 @@ class SimulationScenario(TimestampMixin, Base):
     notes: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Phase 7: AI Migration Copilot, HiGHS Optimisation Runs, Budget Scenarios
+# ---------------------------------------------------------------------------
+class MigrationRecommendation(TimestampMixin, Base):
+    __tablename__ = "migration_recommendations"
+    __table_args__ = (UniqueConstraint("organisation_id", "rec_key", name="uq_mig_rec_org_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    rec_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("crypto_assets.id", ondelete="SET NULL"), index=True)
+    discovery_id: Mapped[int | None] = mapped_column(ForeignKey("crypto_discoveries.id", ondelete="SET NULL"))
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"), index=True)
+    application_entity_id: Mapped[int | None] = mapped_column(ForeignKey("entities.id", ondelete="SET NULL"))
+    asset_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    current_algorithm: Mapped[str] = mapped_column(String(80), nullable=False)
+    key_size: Mapped[int | None] = mapped_column(Integer)
+    usage: Mapped[str] = mapped_column(String(40), default="key_exchange")
+    purpose_class: Mapped[str] = mapped_column(String(40), default="key_establishment")
+    recommended_target: Mapped[str] = mapped_column(String(160), nullable=False)
+    target_standard: Mapped[str] = mapped_column(String(80), default="")
+    approved_production_config: Mapped[str] = mapped_column(String(160), default="")
+    priority_tier: Mapped[str] = mapped_column(String(20), default="medium", index=True)  # critical | high | medium | low
+    priority_score: Mapped[float] = mapped_column(Float, default=50.0)
+    priority_override: Mapped[str | None] = mapped_column(String(20))
+    override_justification: Mapped[str] = mapped_column(Text, default="")
+    workflow_status: Mapped[str] = mapped_column(String(30), default="not_started", index=True)  # not_started|assessment|planned|in_progress|testing|completed|blocked
+    owner: Mapped[str] = mapped_column(String(160), default="")
+    deadline_date: Mapped[date | None] = mapped_column(Date)
+    estimated_effort_hours: Mapped[float] = mapped_column(Float, default=14.0)
+    estimated_cost: Mapped[float] = mapped_column(Float, default=2000.0)
+    required_resources: Mapped[list[str]] = mapped_column(JSON, default=list)
+    dependencies: Mapped[list[str]] = mapped_column(JSON, default=list)
+    compatibility_notes: Mapped[str] = mapped_column(Text, default="")
+    validation_requirements: Mapped[str] = mapped_column(Text, default="")
+    rollback_considerations: Mapped[str] = mapped_column(Text, default="")
+    completion_criteria: Mapped[str] = mapped_column(Text, default="")
+    implementation_notes: Mapped[str] = mapped_column(Text, default="")
+    priority_breakdown: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class MigrationOptimisationRun(TimestampMixin, Base):
+    __tablename__ = "migration_optimisation_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    objective_mode: Mapped[str] = mapped_column(String(40), default="balanced")
+    constraints_input: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    solver_name: Mapped[str] = mapped_column(String(80), default="HiGHS highspy")
+    solver_status: Mapped[str] = mapped_column(String(30), default="optimal")  # optimal | feasible | infeasible | unbounded | time_limit | unavailable
+    solver_message: Mapped[str] = mapped_column(Text, default="")
+    solve_time_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    objective_value: Mapped[float | None] = mapped_column(Float)
+    selected_rec_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    schedule: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class MigrationBudgetScenario(TimestampMixin, Base):
+    __tablename__ = "migration_budget_scenarios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    scenario_type: Mapped[str] = mapped_column(String(30), default="custom")  # conservative | standard | accelerated | custom
+    currency: Mapped[str] = mapped_column(String(8), default="USD")
+    assumptions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    breakdown: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    total_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    budget_utilisation_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

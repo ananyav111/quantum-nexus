@@ -232,6 +232,7 @@ export interface AiAnswer {
   facts: string[];
   assumptions: string[];
   predictions?: string[];
+  optimisation_results?: string[];
   recommendations: string[];
   missing_info: string[];
   learn_more?: { term: string; explanation: string }[];
@@ -726,4 +727,162 @@ export interface DigitalTwinResponse {
     disclaimer: string;
   } | null;
   disclaimer: string;
+}
+
+export interface PriorityFactorItem {
+  factor: string;
+  label: string;
+  weight_pct: number;
+  raw_score: number;
+  points: number;
+}
+
+export interface MigrationRecommendationRow {
+  id: number;
+  rec_key: string;
+  asset_id: number | null;
+  discovery_id: number | null;
+  supplier_id: number | null;
+  supplier_name: string;
+  application_entity_id: number | null;
+  application_name: string;
+  asset_name: string;
+  current_algorithm: string;
+  key_size: number | null;
+  usage: string;
+  purpose_class: string;
+  recommended_target: string;
+  target_standard: string;
+  approved_production_config: string;
+  priority_tier: "critical" | "high" | "medium" | "low";
+  priority_score: number;
+  priority_override: string | null;
+  effective_priority: "critical" | "high" | "medium" | "low";
+  override_justification: string;
+  workflow_status: "not_started" | "assessment" | "planned" | "in_progress" | "testing" | "completed" | "blocked";
+  owner: string;
+  deadline_date: string | null;
+  estimated_effort_hours: number;
+  estimated_cost: number;
+  required_resources: string[];
+  dependencies: string[];
+  compatibility_notes: string;
+  validation_requirements: string;
+  rollback_considerations: string;
+  completion_criteria: string;
+  implementation_notes: string;
+  priority_breakdown: {
+    factors?: PriorityFactorItem[];
+    top_driver?: string;
+    observed_risk?: string;
+    calculated_risk?: string;
+    assumed_info?: string;
+    missing_info?: string[];
+    delay_consequence?: string;
+    affected_services?: string[];
+    involved_suppliers?: string[];
+    next_step?: string;
+  };
+  approved_by: number | null;
+  approved_at: string | null;
+  updated_at: string;
+}
+
+export interface OptimisationRunRow {
+  id: number;
+  name: string;
+  objective_mode: string;
+  constraints_input: Record<string, unknown>;
+  solver_name: string;
+  solver_status: "optimal" | "feasible" | "infeasible" | "unbounded" | "time_limit" | "unavailable";
+  solver_message: string;
+  solve_time_ms: number;
+  objective_value: number | null;
+  selected_rec_ids: number[];
+  schedule: {
+    recommendation_id: number;
+    asset_name: string;
+    supplier_name: string;
+    recommended_target: string;
+    priority_tier: string;
+    month: number;
+    cost: number;
+    effort_hours: number;
+    risk_score: number;
+    critical: boolean;
+    depends_on_ids: number[];
+  }[];
+  summary: {
+    total_cost?: number;
+    total_effort_hours?: number;
+    total_months?: number;
+    horizon_months?: number;
+    selected_count?: number;
+    total_candidates?: number;
+    expected_risk_reduction?: number;
+    expected_risk_reduction_pct?: number;
+    critical_migrated?: number;
+    critical_total?: number;
+    budget_limit?: number | null;
+    budget_utilisation_pct?: number;
+    resource_utilisation_pct?: number;
+    constraints_satisfied?: boolean;
+    infeasibility_conflicts?: string[];
+    mathematical_model?: { objective: string; decision_variables: string; constraints: string[] };
+  };
+  created_at: string;
+}
+
+export interface BudgetSimulateResponse {
+  scenario_type: string;
+  label: string;
+  currency: string;
+  assumptions: Record<string, number | string>;
+  categories: Record<string, number>;
+  subtotal: number;
+  contingency: number;
+  total_estimated_cost: number;
+  total_available_budget: number;
+  remaining_budget: number;
+  cost_overrun: number;
+  budget_utilisation_pct: number;
+  cost_per_application: number;
+  cost_per_asset: number;
+  estimated_completion_months: number;
+  monthly_trajectory: { month: number; monthly_spend: number; cumulative_spend: number; estimated_risk_reduction_pct: number }[];
+  estimate_disclaimer: string;
+}
+
+export interface BudgetScenarioRow {
+  id: number;
+  name: string;
+  scenario_type: string;
+  currency: string;
+  assumptions: Record<string, number | string>;
+  breakdown: BudgetSimulateResponse;
+  total_cost: number;
+  budget_utilisation_pct: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CopilotDashboardResp {
+  organisation: string;
+  is_demo: boolean;
+  summary: {
+    total_crypto_assets: number;
+    assets_requiring_migration: number;
+    assets_already_migrated: number;
+    completion_pct: number;
+    estimated_total_cost: number;
+    available_budget: number;
+    critical_blockers: number;
+    overdue_count: number;
+  };
+  stage_counts: Record<string, number>;
+  top_priorities: MigrationRecommendationRow[];
+  blocked_items: MigrationRecommendationRow[];
+  overdue_items: MigrationRecommendationRow[];
+  latest_optimisation: OptimisationRunRow | null;
+  latest_budget: BudgetScenarioRow | null;
 }

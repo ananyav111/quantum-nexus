@@ -61,6 +61,8 @@ const NAV: { group: string; badge?: string; collapsible?: boolean; items: { href
   {
     group: "04 · Act",
     items: [
+      { href: "/copilot", label: "Migration Copilot", icon: Bot },
+      { href: "/budget", label: "Budget Simulator", icon: DollarSign },
       { href: "/upgrade-priorities", label: "Upgrade Priorities", icon: Route, n: 6 },
       { href: "/financial", label: "Financial Exposure", icon: DollarSign },
       { href: "/simulator", label: "What-If Simulator", icon: FlaskConical },

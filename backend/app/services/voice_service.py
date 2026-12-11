@@ -134,6 +134,20 @@ ROUTE_REGISTRY: list[dict[str, Any]] = [
         "keywords": ["supplier risk", "risk ranking", "risk page", "रिस्क रैंकिंग", "जोखिम", "ಅಪಾಯ"],
     },
     {
+        "key": "copilot",
+        "route": "/copilot",
+        "label": {"en": "AI Migration Copilot", "hi": "AI माइग्रेशन कोपायलट", "kn": "AI ಮೈಗ್ರೇಷನ್ ಕೋಪೈಲಟ್"},
+        "permission": "read",
+        "keywords": ["migration copilot", "copilot", "highs", "optimiser", "optimizer", "command centre", "कोपायलट", "ಕೋಪೈಲಟ್"],
+    },
+    {
+        "key": "budget",
+        "route": "/budget",
+        "label": {"en": "Migration Budget Simulator", "hi": "माइग्रेशन बजट सिमुलेटर", "kn": "ಮೈಗ್ರೇಷನ್ ಬಜೆಟ್ ಸಿಮ್ಯುಲೇಟರ್"},
+        "permission": "read",
+        "keywords": ["budget simulator", "migration budget", "budget scenario", "बजट", "ಬಜೆಟ್"],
+    },
+    {
         "key": "upgrade_priorities",
         "route": "/upgrade-priorities",
         "label": {"en": "Migration Priorities", "hi": "माइग्रेशन प्राथमिकताएं", "kn": "ಮೈಗ್ರೇಷನ್ ಆದ್ಯತೆಗಳು"},

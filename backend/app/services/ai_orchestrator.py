@@ -5,10 +5,10 @@ import json
 import re
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from ..engines import finance, predictive as predictive_engine, scoring
+from ..engines import copilot as copilot_engine, finance, predictive as predictive_engine, scoring
 from ..engines.defaults import SCHEDULER_DEFAULTS
 from ..engines.industries import get_industry_template
 from ..engines.rag import RetrievedChunk, rank_chunks, sanitize_untrusted_text
@@ -20,7 +20,9 @@ from ..models import (
     EarlyWarningAlert,
     Entity,
     EvidenceTask,
+    MigrationOptimisationRun,
     MigrationPlan,
+    MigrationRecommendation,
     MonitoringEvent,
     OnboardingState,
     Organisation,
@@ -114,6 +116,7 @@ def _format_mode_text(
     facts: list[str],
     assumptions: list[str],
     predictions: list[str] | None = None,
+    optimisation_results: list[str] | None = None,
     recommendations: list[str],
     missing_info: list[str],
     kb_hits: list[RetrievedChunk],
@@ -121,11 +124,14 @@ def _format_mode_text(
 ) -> str:
     parts: list[str] = []
     predictions = predictions or []
+    optimisation_results = optimisation_results or []
     if mode == "beginner":
         parts.append("Plain-English Summary:")
         parts.append(facts[0] if facts else "Reviewing available workspace and PQC knowledge records.")
         if len(facts) > 1:
             parts.append("\nVerified Facts:\n" + "\n".join(f"- {f}" for f in facts[1:]))
+        if optimisation_results:
+            parts.append("\nOptimisation & Budget Results (HiGHS Solver):\n" + "\n".join(f"- {o}" for o in optimisation_results))
         if predictions:
             parts.append("\nProjected Trends & Scenarios (Estimates, Not Guarantees):\n" + "\n".join(f"- {p}" for p in predictions))
         if assumptions:
@@ -140,6 +146,8 @@ def _format_mode_text(
         parts.append("Executive Takeaway:\n" + " ".join(facts[:2]))
         if len(facts) > 2:
             parts.append("\nKey Verified Indicators:\n" + "\n".join(f"- {f}" for f in facts[2:6]))
+        if optimisation_results:
+            parts.append("\nHiGHS Optimisation Results:\n" + "\n".join(f"- {o}" for o in optimisation_results[:4]))
         if predictions:
             parts.append("\nPredictive Outlook:\n" + "\n".join(f"- {p}" for p in predictions[:4]))
         if recommendations:
@@ -149,6 +157,8 @@ def _format_mode_text(
             parts.append("\nAssumptions & Evidence Gaps:\n" + "\n".join(f"- {c}" for c in caveats))
     else:  # analyst
         parts.append("Verified Facts (Workspace & Standards):\n" + "\n".join(f"- {f}" for f in facts))
+        if optimisation_results:
+            parts.append("\nHiGHS Mathematical Optimisation Results:\n" + "\n".join(f"- {o}" for o in optimisation_results))
         if predictions:
             parts.append("\nPredictive Model Signals & Projections:\n" + "\n".join(f"- {p}" for p in predictions))
         if assumptions:
@@ -192,6 +202,7 @@ def answer_question(
     facts: list[str] = []
     assumptions: list[str] = []
     predictions: list[str] = []
+    optimisation_results: list[str] = []
     recommendations: list[str] = []
     missing_info: list[str] = []
     refs: list[dict[str, Any]] = []
@@ -366,7 +377,7 @@ def answer_question(
         refs.extend([_ref("page", 0, "Network Map", "/network"), _ref("page", 0, "Risk Propagation", "/predictive?tab=propagation")])
 
     # 4c. Phase 6: Non-persistent What-If impact when critical supplier fails or migrates
-    elif re.search(r"(what\s*happens\s*if|most\s*critical\s*supplier|if\s+our.*supplier\s*(fails|unavailable)|which\s*suppliers\s*support\s*our\s*most\s*critical)", q) and snap.suppliers:
+    elif re.search(r"(what\s*happens\s*if|most\s*critical\s*supplier|if\s+our.*supplier\s*(fails|unavailable)|which\s*suppliers\s*support\s*our\s*most\s*critical)", q) and "budget" not in q and "accelerated" not in q and snap.suppliers:
         intent = "critical_supplier_whatif"
         crit_sup = max(snap.suppliers.values(), key=lambda s: (s.criticality, scores[s.id].blast.score if s.id in scores and scores[s.id].blast else 0, scores[s.id].risk_score if s.id in scores else 0))
         res = run_whatif(snap, scores, [{"type": "supplier_unavailable", "supplier_id": crit_sup.id}], dict(SCHEDULER_DEFAULTS), dict(snap.financial_defaults))
@@ -379,6 +390,85 @@ def answer_question(
         assumptions.append("What-If scenarios are non-persistent simulations based on mapped dependencies and do not mutate real records.")
         recommendations.append(f"Compare replacement and early-migration scenarios for {crit_sup.name} in the What-If Simulator and Digital Twin.")
         refs.extend([_ref("page", 0, "What-If Simulator", f"/simulator?supplier_id={crit_sup.id}"), _ref("page", 0, "Digital Twin", "/twin")])
+
+    # 4d. Phase 7: Migration Copilot, HiGHS Optimisation Results & Budget Simulator
+    elif re.search(r"(cheapest\s*feasible|optimi[sz]er|migration\s*sequence|accelerated\s*migration|budget\s*(decrease|cut|drop|reduct)|crypto.*assets?\s*should.*migrate\s*first|which\s*(apps?|applications?|migrations?).*blocked|migration\s*dependenc|reducing.*risk.*highest.priority|highest.priority\s*assets)", q):
+        intent = "migration_copilot"
+        recs = list(
+            db.scalars(
+                select(MigrationRecommendation)
+                .where(MigrationRecommendation.organisation_id == principal.organisation_id)
+                .order_by(desc(MigrationRecommendation.priority_score), MigrationRecommendation.id)
+            )
+        )
+        latest_run = db.scalar(
+            select(MigrationOptimisationRun)
+            .where(MigrationOptimisationRun.organisation_id == principal.organisation_id)
+            .order_by(desc(MigrationOptimisationRun.created_at), desc(MigrationOptimisationRun.id))
+        )
+        blocked_recs = [r for r in recs if r.workflow_status == "blocked"]
+        if not recs:
+            missing_info.append(f"No asset-level Migration Copilot recommendations have been generated for {snap.organisation_name} yet.")
+            recommendations.append("Open AI Migration Copilot (/copilot) to analyse cryptographic assets and run HiGHS optimisation.")
+        else:
+            facts.append(
+                f"{snap.organisation_name} tracks {len(recs)} asset migration plan item(s): "
+                f"{sum(1 for r in recs if (r.priority_override or r.priority_tier) == 'critical')} critical, "
+                f"{sum(1 for r in recs if r.workflow_status == 'completed')} completed, "
+                f"and {len(blocked_recs)} currently blocked."
+            )
+            if "budget" in q or "accelerated" in q:
+                base_b = copilot_engine.calculate_budget_scenario({"assets_in_scope": len(recs), "applications_in_scope": max(1, m.get("applications", 1))}, scenario_type="standard")
+                acc_b = copilot_engine.calculate_budget_scenario({"assets_in_scope": len(recs), "applications_in_scope": max(1, m.get("applications", 1))}, scenario_type="accelerated")
+                reduced_cap = round(base_b["total_available_budget"] * 0.80, 2)
+                optimisation_results.append(
+                    f"[Budget Simulator Estimate] Standard 12-month estimate: ${base_b['total_estimated_cost']:,.0f}; Accelerated 6-month estimate: ${acc_b['total_estimated_cost']:,.0f} "
+                    f"(+$ {acc_b['total_estimated_cost'] - base_b['total_estimated_cost']:,.0f} premium)."
+                )
+                optimisation_results.append(
+                    f"If available budget decreases by 20% to ${reduced_cap:,.0f}, estimated overrun is ${max(0.0, base_b['total_estimated_cost'] - reduced_cap):,.0f}; re-run HiGHS 'max_critical_within_budget' to select the highest-value subset."
+                )
+            elif "cheapest" in q:
+                need = [r for r in recs if r.workflow_status != "completed" and r.purpose_class not in ("quantum_resistant", "hybrid_pqc")][:40]
+                key_to_id = {r.rec_key: r.id for r in need}
+                opt_items = [
+                    copilot_engine.OptItem(
+                        id=r.id, asset_name=r.asset_name, cost=r.estimated_cost, effort_hours=r.estimated_effort_hours,
+                        risk_score=r.priority_score, priority_tier=(r.priority_override or r.priority_tier),
+                        critical=((r.priority_override or r.priority_tier) == "critical"),
+                        depends_on_ids=[key_to_id[k] for k in r.dependencies if k in key_to_id],
+                    )
+                    for r in need
+                ]
+                res = copilot_engine.optimise_with_highs(opt_items, objective_mode="min_cost", horizon_months=12, monthly_capacity_hours=320.0)
+                optimisation_results.append(
+                    f"[{res['solver_name']} · {res['solver_status'].upper()} in {res['solve_time_ms']} ms] {res['solver_message']}"
+                )
+                if res["summary"].get("constraints_satisfied"):
+                    optimisation_results.append(
+                        f"Cheapest feasible critical schedule: ${res['summary']['total_cost']:,.0f} across {res['summary']['selected_count']} mandatory asset(s), "
+                        f"finishing by Month {res['summary']['total_months']} ({res['summary']['expected_risk_reduction_pct']}% weighted risk reduction)."
+                    )
+                else:
+                    for c in res["summary"].get("infeasibility_conflicts", []):
+                        optimisation_results.append(f"Constraint conflict: {c}")
+            else:
+                for r in recs[:5]:
+                    eff_p = (r.priority_override or r.priority_tier).upper()
+                    facts.append(f"[{eff_p} {r.priority_score}] {r.asset_name} ({r.current_algorithm}) -> {r.recommended_target} ({r.target_standard}); status: {r.workflow_status}.")
+                if blocked_recs:
+                    facts.append("Blocked items: " + ", ".join(f"{b.asset_name} ({b.implementation_notes or 'awaiting dependency/approval'})" for b in blocked_recs[:4]))
+                if latest_run:
+                    s = latest_run.summary or {}
+                    optimisation_results.append(
+                        f"[Latest HiGHS Run '{latest_run.name}' · {latest_run.solver_status.upper()}] Objective '{latest_run.objective_mode}' scheduled {s.get('selected_count', 0)} item(s), "
+                        f"cost ${s.get('total_cost', 0):,.0f}, expected risk reduction {s.get('expected_risk_reduction_pct', 0)}%."
+                    )
+                else:
+                    missing_info.append("No saved HiGHS optimisation run exists yet for this workspace — run HiGHS Optimiser in /copilot.")
+            assumptions.append("Cost/effort outputs are planning estimates from editable financial & capacity assumptions, not verified vendor quotes.")
+            recommendations.append("Review top critical items in AI Migration Copilot (/copilot) and validate HiGHS schedules under realistic budget caps in /budget.")
+        refs.extend([_ref("page", 0, "AI Migration Copilot", "/copilot"), _ref("page", 0, "Budget Simulator", "/budget")])
 
     # 5a. Phase 5: Unverified suppliers (staged discoveries + unverified existing suppliers)
     elif re.search(r"(not been verified|unverified.*supplier|supplier.*unverified|which suppliers.*verified)", q):
@@ -685,6 +775,7 @@ def answer_question(
         facts=facts,
         assumptions=assumptions,
         predictions=predictions,
+        optimisation_results=optimisation_results,
         recommendations=recommendations,
         missing_info=missing_info,
         kb_hits=kb_hits,
@@ -715,6 +806,7 @@ def answer_question(
             "FACTS": facts,
             "ASSUMPTIONS": assumptions,
             "PREDICTIONS": predictions,
+            "OPTIMISATION_RESULTS": optimisation_results,
             "RECOMMENDATIONS": recommendations,
             "MISSING_INFO": missing_info,
             "AUTHORITATIVE_EXCERPTS": [{"title": k.title, "section": k.section, "publisher": k.publisher, "excerpt": k.content[:500]} for k in kb_hits[:3]],
@@ -742,6 +834,7 @@ def answer_question(
         "facts": facts,
         "assumptions": assumptions,
         "predictions": predictions,
+        "optimisation_results": optimisation_results,
         "recommendations": recommendations,
         "missing_info": missing_info,
         "learn_more": learn_more,

@@ -299,6 +299,7 @@ def _persist_turn(db: Session, principal: Principal, body: AskIn, mode: str, res
             "facts": res["facts"],
             "assumptions": res["assumptions"],
             "predictions": res.get("predictions", []),
+            "optimisation_results": res.get("optimisation_results", []),
             "recommendations": res["recommendations"],
             "missing_info": res["missing_info"],
             "learn_more": res["learn_more"],

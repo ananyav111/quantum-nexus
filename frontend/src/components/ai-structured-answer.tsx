@@ -32,6 +32,7 @@ export interface StructuredAnswerProps {
   facts?: string[];
   assumptions?: string[];
   predictions?: string[];
+  optimisationResults?: string[];
   recommendations?: string[];
   missingInfo?: string[];
   learnMore?: { term: string; explanation: string }[];
@@ -62,6 +63,7 @@ export function AiStructuredAnswer({
   facts = [],
   assumptions = [],
   predictions = [],
+  optimisationResults = [],
   recommendations = [],
   missingInfo = [],
   learnMore = [],
@@ -90,7 +92,7 @@ export function AiStructuredAnswer({
   };
 
   const mMeta = MODE_BADGE[mode] ?? MODE_BADGE.beginner;
-  const hasStructured = facts.length > 0 || assumptions.length > 0 || predictions.length > 0 || recommendations.length > 0 || missingInfo.length > 0;
+  const hasStructured = facts.length > 0 || assumptions.length > 0 || predictions.length > 0 || optimisationResults.length > 0 || recommendations.length > 0 || missingInfo.length > 0;
 
   return (
     <div className="space-y-2.5 text-xs">
@@ -174,6 +176,22 @@ export function AiStructuredAnswer({
                 {facts.map((f, i) => (
                   <li key={i} className="leading-relaxed">
                     • {f}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {optimisationResults.length > 0 ? (
+            <div className="rounded-lg border border-primary/35 bg-primary/10 p-2.5">
+              <div className="mb-1 flex items-center gap-1.5 font-semibold text-blue-300">
+                <TrendingUp className="size-3.5" />
+                <span>HiGHS Optimisation &amp; Budget Outputs</span>
+              </div>
+              <ul className="space-y-1 text-ink">
+                {optimisationResults.map((o, i) => (
+                  <li key={i} className="leading-relaxed">
+                    • {o}
                   </li>
                 ))}
               </ul>

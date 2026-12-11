@@ -50,6 +50,7 @@ interface ConversationDetail {
       facts?: string[];
       assumptions?: string[];
       predictions?: string[];
+      optimisation_results?: string[];
       recommendations?: string[];
       missing_info?: string[];
       learn_more?: { term: string; explanation: string }[];
@@ -387,6 +388,7 @@ export default function AssistantPage() {
                         facts={m.grounded_data?.facts}
                         assumptions={m.grounded_data?.assumptions}
                         predictions={m.grounded_data?.predictions}
+                        optimisationResults={m.grounded_data?.optimisation_results}
                         recommendations={m.grounded_data?.recommendations}
                         missingInfo={m.grounded_data?.missing_info}
                         learnMore={m.grounded_data?.learn_more}
