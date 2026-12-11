@@ -15,9 +15,17 @@ from tests.conftest import login
 
 
 def test_production_jwt_and_cookie_validation(monkeypatch):
-    # Default placeholder must be rejected in production
+    # Default placeholder (whether from Settings default or env) must be rejected in production
+    monkeypatch.delenv("JWT_SECRET", raising=False)
     with pytest.raises(RuntimeError, match="JWT_SECRET"):
-        validate_production_security(Settings(environment="production", cookie_secure=True))
+        validate_production_security(
+            Settings(_env_file=None, environment="production", cookie_secure=True)
+        )
+
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        validate_production_security(
+            Settings(_env_file=None, environment="production", jwt_secret="dev-only-change-me-please-0123456789abcdef", cookie_secure=True)
+        )
 
     with pytest.raises(RuntimeError, match="JWT_SECRET"):
         validate_production_security(Settings(environment="production", jwt_secret="short-secret", cookie_secure=True))
