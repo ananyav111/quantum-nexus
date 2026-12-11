@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import threading
 import time
@@ -195,8 +196,106 @@ def client_ip(request: Request) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Audit
+# Tamper-evident hash-chained Audit Trail (application-level append-only)
 # ---------------------------------------------------------------------------
+_AUDIT_LOCK = threading.RLock()
+
+
+def compute_audit_entry_hash(
+    *,
+    prev_hash: str,
+    organisation_id: int | None,
+    user_id: int | None,
+    user_email: str,
+    action: str,
+    entity_type: str,
+    entity_id: str,
+    details: dict,
+    result: str,
+    correlation_id: str,
+    created_at_iso: str,
+) -> str:
+    canonical = json.dumps(
+        {
+            "prev_hash": prev_hash,
+            "organisation_id": organisation_id,
+            "user_id": user_id,
+            "user_email": user_email,
+            "action": action,
+            "entity_type": entity_type,
+            "entity_id": entity_id,
+            "details": details,
+            "result": result,
+            "correlation_id": correlation_id,
+            "created_at": created_at_iso,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def verify_audit_chain(db: Session, organisation_id: int) -> dict:
+    """Verify sequential SHA-256 hash-chain integrity across an organisation's audit log."""
+    rows = list(
+        db.scalars(
+            select(AuditLog)
+            .where(AuditLog.organisation_id == organisation_id)
+            .order_by(AuditLog.id.asc())
+        )
+    )
+    chained_rows = [r for r in rows if r.entry_hash]
+    if not chained_rows:
+        return {
+            "total_records": len(rows),
+            "chained_records": 0,
+            "chain_valid": True,
+            "broken_at_id": None,
+            "note": "No hash-chained records created yet.",
+        }
+    expected_prev = "0" * 64
+    for r in chained_rows:
+        if r.prev_hash != expected_prev:
+            return {
+                "total_records": len(rows),
+                "chained_records": len(chained_rows),
+                "chain_valid": False,
+                "broken_at_id": r.id,
+                "note": f"Tamper indicator: prev_hash mismatch at audit entry #{r.id}.",
+            }
+        recomputed = compute_audit_entry_hash(
+            prev_hash=r.prev_hash,
+            organisation_id=r.organisation_id,
+            user_id=r.user_id,
+            user_email=r.user_email,
+            action=r.action,
+            entity_type=r.entity_type,
+            entity_id=r.entity_id,
+            details=r.details or {},
+            result=r.result or "success",
+            correlation_id=r.correlation_id or "",
+            created_at_iso=r.created_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+        if recomputed != r.entry_hash:
+            return {
+                "total_records": len(rows),
+                "chained_records": len(chained_rows),
+                "chain_valid": False,
+                "broken_at_id": r.id,
+                "note": f"Tamper indicator: entry_hash digest mismatch at audit entry #{r.id}.",
+            }
+        expected_prev = r.entry_hash
+    return {
+        "total_records": len(rows),
+        "chained_records": len(chained_rows),
+        "chain_valid": True,
+        "broken_at_id": None,
+        "latest_hash": expected_prev,
+        "note": "Application-level append-only SHA-256 hash chain verified intact.",
+    }
+
+
 def audit(
     db: Session,
     principal: Principal | None,
@@ -206,16 +305,62 @@ def audit(
     details: dict | None = None,
     request: Request | None = None,
     organisation_id: int | None = None,
+    result: str = "success",
+    correlation_id: str | None = None,
 ) -> None:
-    db.add(
-        AuditLog(
-            organisation_id=organisation_id if organisation_id is not None else (principal.organisation_id if principal else None),
-            user_id=principal.user.id if principal else None,
-            user_email=principal.user.email if principal else "",
+    org_id = organisation_id if organisation_id is not None else (principal.organisation_id if principal else None)
+    uid = principal.user.id if principal else None
+    uemail = principal.user.email if principal else ""
+    eid = str(entity_id)
+    det = details or {}
+    corr = correlation_id or (request.headers.get("X-Correlation-ID", "") if request else "") or secrets.token_hex(8)
+    ts = datetime.now(timezone.utc).replace(microsecond=0)
+    with _AUDIT_LOCK:
+        prev = "0" * 64
+        if org_id is not None:
+            pending_hashes = [
+                obj.entry_hash
+                for obj in db.new
+                if isinstance(obj, AuditLog) and obj.organisation_id == org_id and obj.entry_hash
+            ]
+            if pending_hashes:
+                prev = pending_hashes[-1]
+            else:
+                latest_hash = db.scalar(
+                    select(AuditLog.entry_hash)
+                    .where(AuditLog.organisation_id == org_id, AuditLog.entry_hash != "")
+                    .order_by(AuditLog.id.desc())
+                    .limit(1)
+                )
+                if latest_hash:
+                    prev = latest_hash
+        ehash = compute_audit_entry_hash(
+            prev_hash=prev,
+            organisation_id=org_id,
+            user_id=uid,
+            user_email=uemail,
             action=action,
             entity_type=entity_type,
-            entity_id=str(entity_id),
-            details=details or {},
-            ip=client_ip(request) if request else "",
+            entity_id=eid,
+            details=det,
+            result=result,
+            correlation_id=corr,
+            created_at_iso=ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
         )
-    )
+        db.add(
+            AuditLog(
+                organisation_id=org_id,
+                user_id=uid,
+                user_email=uemail,
+                action=action,
+                entity_type=entity_type,
+                entity_id=eid,
+                details=det,
+                ip=client_ip(request) if request else "",
+                result=result,
+                correlation_id=corr,
+                prev_hash=prev,
+                entry_hash=ehash,
+                created_at=ts,
+            )
+        )

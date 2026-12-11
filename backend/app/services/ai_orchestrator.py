@@ -117,6 +117,7 @@ def _format_mode_text(
     assumptions: list[str],
     predictions: list[str] | None = None,
     optimisation_results: list[str] | None = None,
+    calculated_results: list[str] | None = None,
     recommendations: list[str],
     missing_info: list[str],
     kb_hits: list[RetrievedChunk],
@@ -125,11 +126,14 @@ def _format_mode_text(
     parts: list[str] = []
     predictions = predictions or []
     optimisation_results = optimisation_results or []
+    calculated_results = calculated_results or []
     if mode == "beginner":
         parts.append("Plain-English Summary:")
         parts.append(facts[0] if facts else "Reviewing available workspace and PQC knowledge records.")
         if len(facts) > 1:
             parts.append("\nVerified Facts:\n" + "\n".join(f"- {f}" for f in facts[1:]))
+        if calculated_results:
+            parts.append("\nCalculated Results:\n" + "\n".join(f"- {c}" for c in calculated_results))
         if optimisation_results:
             parts.append("\nOptimisation & Budget Results (HiGHS Solver):\n" + "\n".join(f"- {o}" for o in optimisation_results))
         if predictions:
@@ -203,6 +207,7 @@ def answer_question(
     assumptions: list[str] = []
     predictions: list[str] = []
     optimisation_results: list[str] = []
+    calculated_results: list[str] = []
     recommendations: list[str] = []
     missing_info: list[str] = []
     refs: list[dict[str, Any]] = []
@@ -469,6 +474,98 @@ def answer_question(
             assumptions.append("Cost/effort outputs are planning estimates from editable financial & capacity assumptions, not verified vendor quotes.")
             recommendations.append("Review top critical items in AI Migration Copilot (/copilot) and validate HiGHS schedules under realistic budget caps in /budget.")
         refs.extend([_ref("page", 0, "AI Migration Copilot", "/copilot"), _ref("page", 0, "Budget Simulator", "/budget")])
+
+    # 4e. Phase 8: Compliance Gaps, Cert Watchboard, Readiness Scorecard, SPOFs, SLAs, Procurement, Decisions
+    elif re.search(r"(compliance\s*gaps?|which\s*controls|cnsa\s*2\.0.*gap|certificate.*expir|cert.*watchboard|x\.509.*expir|readiness\s*score|score\s*low|scorecard|single\s*point|spof|concentration|overdue\s*sla|remediation\s*sla|procurement\s*clause|contract\s*clause|executive\s*decision|audit\s*chain|tamper)", q):
+        from . import governance_service as gov_svc
+
+        if re.search(r"(compliance\s*gaps?|which\s*controls|cnsa\s*2\.0.*gap)", q):
+            intent = "compliance_gaps"
+            comp = gov_svc.get_compliance_dashboard(db, principal.organisation_id)
+            s_comp = comp["summary"]
+            facts.append(
+                f"Compliance readiness tracker: {s_comp['implemented']}/{s_comp['total']} implemented, "
+                f"{s_comp['partially_implemented']} partially implemented, and {s_comp['gaps_open']} open gap(s)."
+            )
+            for c in [x for x in comp["controls"] if x["status"] in ("not_assessed", "not_implemented", "evidence_required", "partially_implemented")][:5]:
+                facts.append(f"[{c['framework']} {c['requirement_id']}] {c['title']} — status: {c['status']}, verification: {c['verification_status']}.")
+            assumptions.append("Internal readiness tracking does not constitute external regulatory accreditation or formal audit certification.")
+            recommendations.append("Link verified evidence items and assign owners + SLA tasks to open controls in Compliance Intelligence.")
+            refs.append(_ref("page", 0, "Compliance Intelligence", "/compliance"))
+        elif re.search(r"(certificate.*expir|cert.*watchboard|x\.509.*expir)", q):
+            intent = "certificate_watchboard"
+            wb = gov_svc.get_certificate_watchboard(db, principal.organisation_id)
+            ws = wb["summary"]
+            facts.append(
+                f"Inventory-based Certificate Watchboard tracks {ws['total']} certificate(s): {ws['expired']} expired, "
+                f"{ws['expiring_30d']} expiring within 30d, {ws['expiring_90d']} within 90d, and {ws['quantum_vulnerable']} quantum-vulnerable."
+            )
+            for cert in wb["certificates"][:5]:
+                facts.append(f"{cert['asset_name']} ({cert['algorithm']}): conditions {', '.join(cert['conditions'])}; issuer {cert['cert_issuer'] or 'unknown'}.")
+            if ws["missing_migration_plan"]:
+                missing_info.append(f"{ws['missing_migration_plan']} certificate(s) lack linked migration plans.")
+            recommendations.append("Prioritise expired or <30d quantum-vulnerable certificates via Remediation SLAs and ML-DSA renewal targets.")
+            refs.append(_ref("page", 0, "Certificate Watchboard", "/certificates"))
+        elif re.search(r"(readiness\s*score|score\s*low|scorecard)", q):
+            intent = "readiness_scorecard"
+            sc_data = gov_svc.compute_readiness_scorecard_payload(db, principal.organisation_id)
+            calculated_results.append(
+                f"Overall Quantum Readiness Score: {sc_data['overall_score']}/100 ({sc_data['status_label']}), "
+                f"data completeness {sc_data['data_completeness_pct']}% ({sc_data['confidence_level']} confidence)."
+            )
+            weak = sorted(sc_data["dimensions"], key=lambda d: d["score"])[:4]
+            for d in weak:
+                facts.append(f"Dimension '{d['label']}': {d['score']}/100 (weight {d['weight_pct']}%) — {d['rationale']}.")
+            missing_info.extend(sc_data["missing_info"][:4])
+            assumptions.append("Scorecard uses configurable weighted operational formulas; missing dimensions strictly score 0 and never pass automatically.")
+            recommendations.append("Address the lowest-scoring dimensions and upload missing CBOM/evidence records to replace provisional zeros.")
+            refs.append(_ref("page", 0, "Quantum Readiness Scorecard", "/scorecard"))
+        elif re.search(r"(single\s*point|spof|concentration)", q):
+            intent = "spof_concentration"
+            hm = gov_svc.get_concentration_heatboard(db, principal.organisation_id)
+            hs = hm["summary"]
+            facts.append(
+                f"Ecosystem concentration analysis identifies {hs['spof_suppliers']} SPOF supplier(s), "
+                f"{hs['total_bottlenecks']} downstream bottleneck(s), and {hs['single_supplier_apps']} single-supplier application(s)."
+            )
+            for b in hm["bottlenecks"][:4]:
+                facts.append(f"{b['name']} (conc. {b['concentration_score']}/100, {b['affected_services_count']} services): origin {b['dependency_origin']}.")
+            recommendations.append("Compare backup suppliers in Alternative Supplier Intelligence and mitigate SPOFs in Upgrade Priorities.")
+            refs.extend([_ref("page", 0, "Concentration & SPOF Heatboard", "/concentration"), _ref("page", 0, "Alternative Suppliers", "/alternative-suppliers")])
+        elif re.search(r"(overdue\s*sla|remediation\s*sla)", q):
+            intent = "remediation_slas"
+            sla_d = gov_svc.list_slas(db, principal.organisation_id)
+            ss = sla_d["summary"]
+            facts.append(f"Remediation SLA Tracker: {ss['open']} open, {ss['overdue']} overdue, {ss['pending_verification']} awaiting verification, and {ss['closed_verified']} verified closed.")
+            for item in [x for x in sla_d["items"] if x["overdue"] or x["status"] != "closed"][:5]:
+                facts.append(f"[{item['priority'].upper()} · {item['status']}] {item['title']} (owner: {item['owner'] or 'unassigned'}, due: {item['due_date'] or 'unset'}).")
+            recommendations.append("Attach concrete closure evidence before reviewer sign-off; SLAs never auto-close when deadlines pass.")
+            refs.append(_ref("page", 0, "Remediation SLA Tracker", "/slas"))
+        elif re.search(r"(procurement\s*clause|contract\s*clause)", q):
+            intent = "procurement_clauses"
+            pr = gov_svc.list_procurement_clauses(db, principal.organisation_id)
+            facts.append(f"{len(pr['items'])} saved PQC procurement clause draft(s) exist across {len(pr['categories'])} legal/security clause categories.")
+            assumptions.append("Generated contract clauses are structured drafts for legal and procurement review only — not formal legal advice.")
+            recommendations.append("Generate CBOM disclosure and NIST FIPS 203/204/205 migration clauses in PQC Procurement Clauses.")
+            refs.append(_ref("page", 0, "PQC Procurement Clauses", "/procurement"))
+        elif re.search(r"(audit\s*chain|tamper)", q):
+            intent = "audit_integrity"
+            chain = gov_svc.verify_audit_chain(db, principal.organisation_id)
+            facts.append(f"SHA-256 hash-chain verification across {chain['chained_records']} audit log entry/entries: valid={chain['chain_valid']}.")
+            if not chain["chain_valid"]:
+                facts.append(f"Tampering/mismatch detected at entry id={chain['broken_at_id']}: {chain['note']}.")
+            refs.append(_ref("page", 0, "Enterprise Audit Trail", "/audit"))
+        else:
+            intent = "executive_decisions"
+            dc = gov_svc.get_decision_centre(db, principal.organisation_id)
+            ev = dc["executive_view"]
+            facts.append(
+                f"Decision Centre: readiness {ev['overall_readiness_score']}/100 ({ev['readiness_status']}), "
+                f"{ev['critical_vulnerable_assets']} open vulnerable asset(s), {ev['overdue_remediations']} overdue SLA(s), "
+                f"and {len(dc['decisions'])} formal decision record(s)."
+            )
+            recommendations.append("Review pending executive decisions and track remediation owners in the Decision Centre.")
+            refs.append(_ref("page", 0, "Enterprise Decision Centre", "/decisions"))
 
     # 5a. Phase 5: Unverified suppliers (staged discoveries + unverified existing suppliers)
     elif re.search(r"(not been verified|unverified.*supplier|supplier.*unverified|which suppliers.*verified)", q):
@@ -776,6 +873,7 @@ def answer_question(
         assumptions=assumptions,
         predictions=predictions,
         optimisation_results=optimisation_results,
+        calculated_results=calculated_results,
         recommendations=recommendations,
         missing_info=missing_info,
         kb_hits=kb_hits,
@@ -835,6 +933,7 @@ def answer_question(
         "assumptions": assumptions,
         "predictions": predictions,
         "optimisation_results": optimisation_results,
+        "calculated_results": calculated_results,
         "recommendations": recommendations,
         "missing_info": missing_info,
         "learn_more": learn_more,

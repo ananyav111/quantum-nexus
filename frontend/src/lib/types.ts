@@ -233,6 +233,7 @@ export interface AiAnswer {
   assumptions: string[];
   predictions?: string[];
   optimisation_results?: string[];
+  calculated_results?: string[];
   recommendations: string[];
   missing_info: string[];
   learn_more?: { term: string; explanation: string }[];
@@ -885,4 +886,306 @@ export interface CopilotDashboardResp {
   overdue_items: MigrationRecommendationRow[];
   latest_optimisation: OptimisationRunRow | null;
   latest_budget: BudgetScenarioRow | null;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 8: Governance, Compliance, Collaboration, SLAs & Webhooks
+// ---------------------------------------------------------------------------
+export interface CollabRequestRow {
+  id: number;
+  supplier_id: number;
+  supplier_name: string;
+  title: string;
+  description: string;
+  request_type: string;
+  status: string;
+  due_date: string | null;
+  overdue: boolean;
+  submitted_at: string | null;
+  supplier_payload: {
+    supported_algorithms?: string[];
+    migration_timeline?: string;
+    crypto_inventory_notes?: string;
+    notes?: string;
+  };
+  evidence_id: number | null;
+  attestation_id: number | null;
+  reviewer_notes: string;
+  reviewed_by: number | null;
+  reviewed_at: string | null;
+  updated_at: string;
+}
+
+export interface AttestationLedgerRow {
+  id: number;
+  supplier_id: number;
+  supplier_name: string;
+  scope: string;
+  algorithm: string;
+  valid: boolean;
+  revoked: boolean;
+  signature_valid?: boolean;
+  reason?: string;
+  issued_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  trust_level: "self_declared" | "evidence_supported" | "independently_verified";
+  claim_category: string;
+  disclosed_claims?: Record<string, unknown>;
+  disclosed_claim_keys: string[];
+  verification_history: { timestamp: string; actor: string; event: string; [k: string]: unknown }[];
+  zkp_disclaimer: string;
+}
+
+export interface ExecutiveDecisionRow {
+  id: number;
+  title: string;
+  problem_statement: string;
+  business_justification: string;
+  supporting_evidence: Record<string, unknown>[];
+  proposed_actions: string[];
+  owner: string;
+  deadline_date: string | null;
+  status: string;
+  decision_notes: string;
+  approved_by: number | null;
+  approved_at: string | null;
+  history: { timestamp: string; actor: string; event: string; notes?: string }[];
+  updated_at: string;
+}
+
+export interface DecisionCentreResp {
+  executive_view: Record<string, number | string | null>;
+  technical_view: Record<string, number>;
+  decisions: ExecutiveDecisionRow[];
+}
+
+export interface ScorecardResp {
+  overall_score: number;
+  status_label: string;
+  data_completeness_pct: number;
+  confidence_level: string;
+  weights: Record<string, number>;
+  dimensions: {
+    key: string;
+    label: string;
+    weight_pct: number;
+    score: number;
+    has_data: boolean;
+    weighted_contribution: number;
+    rationale: string;
+    missing_hint: string;
+  }[];
+  missing_info: string[];
+  methodology: string;
+  history: { id: number; overall_score: number; status_label: string; data_completeness_pct: number; confidence_level: string; created_at: string }[];
+  delta_vs_latest_snapshot: number | null;
+}
+
+export interface AuditLogRow {
+  id: number;
+  action: string;
+  user_email: string;
+  entity_type: string;
+  entity_id: string;
+  details: Record<string, unknown>;
+  ip: string;
+  result: string;
+  correlation_id: string;
+  prev_hash: string;
+  entry_hash: string;
+  created_at: string;
+}
+
+export interface AuditVerifyResp {
+  total_records: number;
+  chained_records: number;
+  chain_valid: boolean;
+  broken_at_id: number | null;
+  latest_hash?: string;
+  note: string;
+}
+
+export interface ComplianceControlRow {
+  id: number;
+  framework: string;
+  framework_version: string;
+  source_url: string;
+  requirement_id: string;
+  title: string;
+  description: string;
+  applicability: string;
+  status: string;
+  supporting_evidence_ids: number[];
+  verification_status: string;
+  owner: string;
+  last_assessed_at: string | null;
+  next_review_date: string | null;
+  gap_summary: string;
+  remediation_note: string;
+}
+
+export interface ComplianceDashboardResp {
+  frameworks: { framework: string; version: string; source_url: string; total: number; implemented: number; partial: number; gaps: number }[];
+  controls: ComplianceControlRow[];
+  summary: Record<string, number>;
+  disclaimer: string;
+}
+
+export interface KnowledgeCentreResp {
+  mode: AiMode;
+  topics: { id: string; title: string; category: string; beginner: string; analyst: string; executive: string; source: string }[];
+  faqs: { q: string; a: string }[];
+  authoritative_kb: { chunk_id: number; document_id: number; title: string; publisher: string; publication_date: string; version: string; source_url: string; section: string; excerpt: string }[];
+}
+
+export interface AlternativeSupplierResp {
+  factors_catalog: Record<string, { default_weight: number; description: string }>;
+  entries: {
+    id: number;
+    candidate_name: string;
+    linked_supplier_id: number | null;
+    source_label: string;
+    weights_used: Record<string, number>;
+    factors: Record<string, number>;
+    total_score: number;
+    missing_info: string[];
+    shortlisted: boolean;
+    notes: string;
+    updated_at: string;
+  }[];
+  workspace_suppliers: { supplier_id: number; name: string; category: string; risk_score: number | null; confidence_level: string }[];
+  notice: string;
+}
+
+export interface CertificateWatchboardResp {
+  monitoring_mode: string;
+  disclaimer: string;
+  summary: Record<string, number>;
+  certificates: {
+    asset_id: number;
+    asset_name: string;
+    algorithm: string;
+    key_size: number | null;
+    supplier_id: number;
+    supplier_name: string;
+    application_name: string;
+    cert_issuer: string;
+    cert_expires_at: string | null;
+    days_remaining: number | null;
+    quantum_vulnerable: boolean;
+    migration_status: string;
+    recommended_target: string;
+    conditions: string[];
+  }[];
+}
+
+export interface ConcentrationHeatboardResp {
+  summary: {
+    total_bottlenecks: number;
+    spof_suppliers: number;
+    single_supplier_apps: number;
+    top_vulnerable_algorithms: { algorithm: string; open_assets: number }[];
+  };
+  bottlenecks: {
+    supplier_id: number;
+    name: string;
+    category: string;
+    tier: number;
+    criticality: number;
+    concentration_score: number;
+    affected_applications_count: number;
+    affected_services_count: number;
+    spof_services: string[];
+    is_spof: boolean;
+    direct_risk: number;
+    indirect_risk: number;
+    dependency_origin: string;
+    suggested_mitigation: string;
+  }[];
+  single_supplier_applications: { application_entity_id: number; application_name: string; sole_supplier: string }[];
+  ca_concentration: { ca_name: string; downstream_services: number }[];
+  methodology: string;
+}
+
+export interface WebhooksResp {
+  connectors: {
+    id: number;
+    name: string;
+    url: string;
+    has_secret: boolean;
+    event_subscriptions: string[];
+    min_severity: string;
+    recipient_emails: string[];
+    enabled: boolean;
+    confirmed_active: boolean;
+    max_retries: number;
+    timeout_seconds: number;
+    updated_at: string;
+  }[];
+  deliveries: {
+    id: number;
+    connector_id: number;
+    event_type: string;
+    severity: string;
+    payload_summary: Record<string, unknown>;
+    signature_header: string;
+    attempt_count: number;
+    status: string;
+    http_status: number | null;
+    error_message: string;
+    created_at: string;
+  }[];
+  notice: string;
+}
+
+export interface ProcurementClausesResp {
+  categories: Record<string, string>;
+  items: {
+    id: number;
+    title: string;
+    industry_key: string;
+    supplier_type: string;
+    clause_category: string;
+    standards: string[];
+    migration_expectations: string;
+    purpose: string;
+    draft_text: string;
+    assumptions: string[];
+    negotiation_notes: string[];
+    missing_info: string[];
+    status: string;
+    approved_by: number | null;
+    approved_at: string | null;
+    updated_at: string;
+  }[];
+  legal_disclaimer: string;
+}
+
+export interface SlaTaskRow {
+  id: number;
+  title: string;
+  source_type: string;
+  source_id: string;
+  supplier_id: number | null;
+  supplier_name: string;
+  priority: string;
+  owner: string;
+  due_date: string | null;
+  days_remaining: number | null;
+  overdue: boolean;
+  escalation_level: number;
+  status: string;
+  remediation_notes: string;
+  closure_evidence: string;
+  verified_by: number | null;
+  resolved_at: string | null;
+  audit_history: { timestamp: string; actor: string; event: string; [k: string]: unknown }[];
+  updated_at: string;
+}
+
+export interface SlasResp {
+  items: SlaTaskRow[];
+  summary: Record<string, number>;
+  verification_rule: string;
 }

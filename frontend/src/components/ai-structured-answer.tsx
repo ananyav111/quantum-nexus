@@ -33,6 +33,7 @@ export interface StructuredAnswerProps {
   assumptions?: string[];
   predictions?: string[];
   optimisationResults?: string[];
+  calculatedResults?: string[];
   recommendations?: string[];
   missingInfo?: string[];
   learnMore?: { term: string; explanation: string }[];
@@ -64,6 +65,7 @@ export function AiStructuredAnswer({
   assumptions = [],
   predictions = [],
   optimisationResults = [],
+  calculatedResults = [],
   recommendations = [],
   missingInfo = [],
   learnMore = [],
@@ -92,7 +94,7 @@ export function AiStructuredAnswer({
   };
 
   const mMeta = MODE_BADGE[mode] ?? MODE_BADGE.beginner;
-  const hasStructured = facts.length > 0 || assumptions.length > 0 || predictions.length > 0 || optimisationResults.length > 0 || recommendations.length > 0 || missingInfo.length > 0;
+  const hasStructured = facts.length > 0 || assumptions.length > 0 || predictions.length > 0 || optimisationResults.length > 0 || calculatedResults.length > 0 || recommendations.length > 0 || missingInfo.length > 0;
 
   return (
     <div className="space-y-2.5 text-xs">
@@ -176,6 +178,22 @@ export function AiStructuredAnswer({
                 {facts.map((f, i) => (
                   <li key={i} className="leading-relaxed">
                     • {f}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {calculatedResults.length > 0 ? (
+            <div className="rounded-lg border border-cyan/35 bg-cyan/10 p-2.5">
+              <div className="mb-1 flex items-center gap-1.5 font-semibold text-cyan">
+                <TrendingUp className="size-3.5" />
+                <span>Calculated Scorecard Metrics</span>
+              </div>
+              <ul className="space-y-1 text-ink">
+                {calculatedResults.map((c, i) => (
+                  <li key={i} className="leading-relaxed">
+                    • {c}
                   </li>
                 ))}
               </ul>

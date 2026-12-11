@@ -386,6 +386,9 @@ class Attestation(TimestampMixin, Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    trust_level: Mapped[str] = mapped_column(String(30), default="self_declared")  # self_declared | evidence_supported | independently_verified
+    claim_category: Mapped[str] = mapped_column(String(60), default="pqc_readiness")
+    verification_history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -427,6 +430,10 @@ class AuditLog(Base):
     entity_id: Mapped[str] = mapped_column(String(50), default="")
     details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     ip: Mapped[str] = mapped_column(String(64), default="")
+    result: Mapped[str] = mapped_column(String(20), default="success")
+    correlation_id: Mapped[str] = mapped_column(String(64), default="")
+    prev_hash: Mapped[str] = mapped_column(String(64), default="")
+    entry_hash: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
@@ -775,5 +782,179 @@ class MigrationBudgetScenario(TimestampMixin, Base):
     breakdown: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     total_cost: Mapped[float] = mapped_column(Float, default=0.0)
     budget_utilisation_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: Enterprise Governance, Compliance, Collaboration, SLAs & Webhooks
+# ---------------------------------------------------------------------------
+class SupplierCollabRequest(TimestampMixin, Base):
+    __tablename__ = "supplier_collab_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    request_type: Mapped[str] = mapped_column(String(50), default="pqc_readiness")
+    status: Mapped[str] = mapped_column(String(30), default="requested", index=True)  # requested|submitted|under_review|approved|rejected|changes_requested
+    due_date: Mapped[date | None] = mapped_column(Date)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    supplier_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    evidence_id: Mapped[int | None] = mapped_column(ForeignKey("evidence.id", ondelete="SET NULL"))
+    attestation_id: Mapped[int | None] = mapped_column(ForeignKey("attestations.id", ondelete="SET NULL"))
+    reviewer_notes: Mapped[str] = mapped_column(Text, default="")
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ExecutiveDecision(TimestampMixin, Base):
+    __tablename__ = "executive_decisions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    problem_statement: Mapped[str] = mapped_column(Text, default="")
+    business_justification: Mapped[str] = mapped_column(Text, default="")
+    supporting_evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    proposed_actions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    owner: Mapped[str] = mapped_column(String(160), default="")
+    deadline_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(30), default="pending_approval", index=True)  # draft|pending_approval|approved|rejected|implemented|closed
+    decision_notes: Mapped[str] = mapped_column(Text, default="")
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ReadinessScoreSnapshot(TimestampMixin, Base):
+    __tablename__ = "readiness_score_snapshots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    overall_score: Mapped[float] = mapped_column(Float, default=0.0)
+    status_label: Mapped[str] = mapped_column(String(40), default="Insufficient Data")
+    data_completeness_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    confidence_level: Mapped[str] = mapped_column(String(20), default="low")
+    weights: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    dimensions: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    captured_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class ComplianceControl(TimestampMixin, Base):
+    __tablename__ = "compliance_controls"
+    __table_args__ = (UniqueConstraint("organisation_id", "framework", "requirement_id", name="uq_compliance_org_req"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    framework: Mapped[str] = mapped_column(String(80), index=True)
+    framework_version: Mapped[str] = mapped_column(String(60), default="Final 2024")
+    source_url: Mapped[str] = mapped_column(String(300), default="")
+    requirement_id: Mapped[str] = mapped_column(String(60), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    applicability: Mapped[str] = mapped_column(String(40), default="applicable")
+    status: Mapped[str] = mapped_column(String(30), default="not_assessed", index=True)  # not_assessed|not_applicable|not_implemented|partially_implemented|implemented|evidence_required
+    supporting_evidence_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    verification_status: Mapped[str] = mapped_column(String(30), default="unverified")  # unverified|evidence_supported|internal_verified
+    owner: Mapped[str] = mapped_column(String(160), default="")
+    last_assessed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_review_date: Mapped[date | None] = mapped_column(Date)
+    gap_summary: Mapped[str] = mapped_column(Text, default="")
+    remediation_note: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SupplierComparisonEntry(TimestampMixin, Base):
+    __tablename__ = "supplier_comparison_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    candidate_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    linked_supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"))
+    source_label: Mapped[str] = mapped_column(String(40), default="manual_entry")  # workspace_verified | self_reported | manual_entry
+    weights_used: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    factors: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    total_score: Mapped[float] = mapped_column(Float, default=0.0)
+    missing_info: Mapped[list[str]] = mapped_column(JSON, default=list)
+    shortlisted: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class WebhookConnector(TimestampMixin, Base):
+    __tablename__ = "webhook_connectors"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    url: Mapped[str] = mapped_column(String(500), nullable=False)
+    secret_encrypted: Mapped[str] = mapped_column(Text, default="")
+    event_subscriptions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    min_severity: Mapped[str] = mapped_column(String(20), default="medium")
+    recipient_emails: Mapped[list[str]] = mapped_column(JSON, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    confirmed_active: Mapped[bool] = mapped_column(Boolean, default=False)
+    max_retries: Mapped[int] = mapped_column(Integer, default=3)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, default=5)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class WebhookDeliveryLog(TimestampMixin, Base):
+    __tablename__ = "webhook_delivery_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    connector_id: Mapped[int] = mapped_column(ForeignKey("webhook_connectors.id", ondelete="CASCADE"), index=True)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), default="medium")
+    payload_summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    signature_header: Mapped[str] = mapped_column(String(140), default="")
+    attempt_count: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(30), default="skipped_inactive")  # delivered|failed|skipped_inactive
+    http_status: Mapped[int | None] = mapped_column(Integer)
+    error_message: Mapped[str] = mapped_column(Text, default="")
+
+
+class ProcurementClauseDraft(TimestampMixin, Base):
+    __tablename__ = "procurement_clause_drafts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    industry_key: Mapped[str] = mapped_column(String(60), default="banking")
+    supplier_type: Mapped[str] = mapped_column(String(80), default="software_vendor")
+    clause_category: Mapped[str] = mapped_column(String(80), nullable=False)
+    standards: Mapped[list[str]] = mapped_column(JSON, default=list)
+    migration_expectations: Mapped[str] = mapped_column(Text, default="")
+    purpose: Mapped[str] = mapped_column(Text, default="")
+    draft_text: Mapped[str] = mapped_column(Text, default="")
+    assumptions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    negotiation_notes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    missing_info: Mapped[list[str]] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(30), default="draft")  # draft|reviewed|approved
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class RemediationSlaTask(TimestampMixin, Base):
+    __tablename__ = "remediation_sla_tasks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organisation_id: Mapped[int] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(50), default="risk")
+    source_id: Mapped[str] = mapped_column(String(80), default="")
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id", ondelete="SET NULL"), index=True)
+    priority: Mapped[str] = mapped_column(String(20), default="medium", index=True)  # critical|high|medium|low
+    owner: Mapped[str] = mapped_column(String(160), default="")
+    due_date: Mapped[date | None] = mapped_column(Date, index=True)
+    escalation_level: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(30), default="open", index=True)  # open|in_progress|pending_verification|closed|escalated
+    remediation_notes: Mapped[str] = mapped_column(Text, default="")
+    closure_evidence: Mapped[str] = mapped_column(Text, default="")
+    verified_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    audit_history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

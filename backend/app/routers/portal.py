@@ -19,6 +19,7 @@ from ..security import Principal, audit, require_supplier_user
 from ..seed_data import QUESTIONNAIRE
 from ..serializers import asset_row, evidence_row, iso
 from ..services.attest import create_attestation, verify_attestation
+from ..services import governance_service as gov_svc
 from .common import changed, state
 from .evidence import EVIDENCE_TYPES, _create_evidence
 
@@ -64,9 +65,12 @@ def portal_me(principal: Principal = Depends(require_supplier_user), db: Session
         "assets": [asset_row(a, s.name) for a in db.scalars(select(CryptographicAsset).where(CryptographicAsset.supplier_id == s.id).limit(300))],
         "attestations": [
             {"id": a.id, "scope": a.scope, "issued_at": iso(a.issued_at), "expires_at": iso(a.expires_at), "revoked": a.revoked,
+             "trust_level": a.trust_level or "self_declared", "claim_category": a.claim_category or "pqc_readiness",
+             "verification_history": a.verification_history or [],
              "claims": {k: v["value"] for k, v in a.salted_claims.items()}, "disclosed": a.disclosed_claim_keys}
             for a in db.scalars(select(Attestation).where(Attestation.supplier_id == s.id))
         ],
+        "collab_requests": gov_svc.list_collab_requests(db, s.organisation_id, supplier_id=s.id)["items"],
         "evidence_types": EVIDENCE_TYPES,
         "privacy": "Only your organisation's own records are shown. Undisclosed attestation claims are never shared with the customer.",
     }
@@ -207,3 +211,37 @@ def portal_remediation(event_id: int, body: RemediationUpdate, request: Request,
     audit(db, principal, "portal.remediation_update", "event", e.id, {"note": body.note}, request)
     db.commit()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: Supplier Collaboration Portal Requests & Submissions
+# ---------------------------------------------------------------------------
+@router.get("/requests")
+def portal_collab_requests(principal: Principal = Depends(require_supplier_user), db: Session = Depends(get_db)):
+    s = _sup(db, principal)
+    return gov_svc.list_collab_requests(db, s.organisation_id, supplier_id=s.id)
+
+
+class CollabSubmitIn(BaseModel):
+    supported_algorithms: list[str] = Field(default_factory=list)
+    migration_timeline: str = Field(default="", max_length=400)
+    crypto_inventory_notes: str = Field(default="", max_length=2000)
+    evidence_id: int | None = None
+    notes: str = Field(default="", max_length=2000)
+
+
+@router.post("/requests/{req_id}/submit")
+def portal_submit_collab_request(req_id: int, body: CollabSubmitIn, request: Request, principal: Principal = Depends(require_supplier_user), db: Session = Depends(get_db)):
+    s = _sup(db, principal)
+    return gov_svc.submit_collab_response(
+        db,
+        principal,
+        req_id=req_id,
+        supplier_id=s.id,
+        supported_algorithms=body.supported_algorithms,
+        migration_timeline=body.migration_timeline,
+        crypto_inventory_notes=body.crypto_inventory_notes,
+        evidence_id=body.evidence_id,
+        notes=body.notes,
+        request=request,
+    )

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Atom, FileUp, KeyRound, ListChecks, LogOut, Plus, ScrollText, ShieldCheck, Trash2, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { api, useApi } from "@/lib/api";
-import type { AssetRow, EvidenceRow } from "@/lib/types";
+import type { AssetRow, CollabRequestRow, EvidenceRow } from "@/lib/types";
 import { CONF_COLORS, cn, fmt } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -25,7 +25,8 @@ interface PortalResp {
   questionnaire: { questions: Q[]; answers: Record<string, unknown>; status: string; completeness: number };
   evidence: EvidenceRow[];
   assets: AssetRow[];
-  attestations: { id: number; scope: string; issued_at: string; expires_at: string; revoked: boolean; claims: Record<string, unknown>; disclosed: string[] }[];
+  attestations: { id: number; scope: string; issued_at: string; expires_at: string; revoked: boolean; trust_level?: string; claim_category?: string; claims: Record<string, unknown>; disclosed: string[] }[];
+  collab_requests?: CollabRequestRow[];
   privacy: string;
 }
 
@@ -37,6 +38,12 @@ export default function PortalPage() {
   const [uploadOpen, setUploadOpen] = React.useState(false);
   const [claims, setClaims] = React.useState<{ k: string; v: string; disclose: boolean }[]>([{ k: "pqc_ready", v: "false", disclose: true }, { k: "kem", v: "ML-KEM-768", disclose: true }, { k: "internal_hosts", v: "", disclose: false }]);
   const [scope, setScope] = React.useState("PQC readiness of services provided");
+  const [activeReqId, setActiveReqId] = React.useState<number | null>(null);
+  const [reqAlgos, setReqAlgos] = React.useState("ML-KEM-768, ML-DSA-65");
+  const [reqTimeline, setReqTimeline] = React.useState("Q4 2026 phased hybrid TLS cutover");
+  const [reqCryptoNotes, setReqCryptoNotes] = React.useState("");
+  const [reqEvId, setReqEvId] = React.useState<string>("");
+  const [reqNotes, setReqNotes] = React.useState("");
 
 
   if (loading && !data) return <div className="grid min-h-screen place-items-center"><Loading label="Loading supplier portal" /></div>;
@@ -76,6 +83,23 @@ export default function PortalPage() {
     toast.success("Response recorded");
     reload();
   };
+  const submitCollabRequest = async (reqId: number) => {
+    try {
+      await api.post(`/api/portal/requests/${reqId}/submit`, {
+        supported_algorithms: reqAlgos.split(",").map((x) => x.trim()).filter(Boolean),
+        migration_timeline: reqTimeline,
+        crypto_inventory_notes: reqCryptoNotes,
+        evidence_id: reqEvId ? Number(reqEvId) : null,
+        notes: reqNotes,
+      });
+      toast.success("Information request submission sent for customer review");
+      setActiveReqId(null);
+      setReqNotes("");
+      reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to submit request");
+    }
+  };
   const logout = async () => { await api.post("/api/auth/logout"); router.push("/login"); };
 
   return (
@@ -105,6 +129,7 @@ export default function PortalPage() {
           <Tabs defaultValue="actions">
             <TabsList className="flex-wrap">
               <TabsTrigger value="actions"><Wrench /> Requested remediation</TabsTrigger>
+              <TabsTrigger value="collab"><ShieldCheck /> Info Requests ({data.collab_requests?.length ?? 0})</TabsTrigger>
               <TabsTrigger value="assessment"><ListChecks /> Readiness assessment</TabsTrigger>
               <TabsTrigger value="evidence"><FileUp /> Evidence ({data.evidence.length})</TabsTrigger>
               <TabsTrigger value="attest"><ScrollText /> Signed attestations</TabsTrigger>
@@ -130,6 +155,51 @@ export default function PortalPage() {
                   </div>
                 </Section>
               </div>
+            </TabsContent>
+            <TabsContent value="collab">
+              <Section title="Customer Information Requests" description="Respond to PQC readiness requests, link uploaded evidence, declare supported algorithms, and track reviewer feedback.">
+                <div className="space-y-3">
+                  {(data.collab_requests ?? []).map((r) => (
+                    <div key={r.id} className="rounded-xl border border-line bg-surface-2/40 p-4 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-medium text-ink">{r.title}</div>
+                          <div className="text-ink-3">{fmt.label(r.request_type)} · Due {r.due_date ? fmt.date(r.due_date) : "Unset"}</div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {r.overdue ? <Badge color="#EF4444">overdue</Badge> : null}
+                          <Badge color={r.status === "approved" ? "#22C55E" : r.status === "rejected" ? "#EF4444" : "#22D3EE"}>{fmt.label(r.status)}</Badge>
+                          {r.status !== "approved" ? (
+                            <Button size="sm" variant="secondary" onClick={() => setActiveReqId(activeReqId === r.id ? null : r.id)}>
+                              {activeReqId === r.id ? "Cancel" : r.status === "changes_requested" ? "Revise & Resubmit" : "Respond"}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                      {r.description ? <p className="mt-2 text-ink-2">{r.description}</p> : null}
+                      {r.reviewer_notes ? <p className="mt-2 rounded border border-warning/30 bg-warning/10 p-2 text-warning">Reviewer feedback: {r.reviewer_notes}</p> : null}
+                      {activeReqId === r.id ? (
+                        <div className="mt-3 space-y-3 rounded-lg border border-line bg-bg/50 p-3">
+                          <div className="grid gap-3 md:grid-cols-2">
+                            <Field label="Supported PQC / Classical Algorithms"><Input value={reqAlgos} onChange={(e) => setReqAlgos(e.target.value)} /></Field>
+                            <Field label="Target Migration Timeline"><Input value={reqTimeline} onChange={(e) => setReqTimeline(e.target.value)} /></Field>
+                          </div>
+                          <Field label="Attach Uploaded Evidence (Optional)">
+                            <Select value={reqEvId} onChange={(e) => setReqEvId(e.target.value)}>
+                              <option value="">No evidence linked yet</option>
+                              {data.evidence.map((ev) => <option key={ev.id} value={String(ev.id)}>{ev.title} ({ev.verification_status})</option>)}
+                            </Select>
+                          </Field>
+                          <Field label="Cryptographic Inventory Notes"><Textarea rows={2} value={reqCryptoNotes} onChange={(e) => setReqCryptoNotes(e.target.value)} /></Field>
+                          <Field label="Response Notes"><Textarea rows={2} value={reqNotes} onChange={(e) => setReqNotes(e.target.value)} /></Field>
+                          <div className="flex justify-end"><Button size="sm" onClick={() => submitCollabRequest(r.id)}>Submit for Review</Button></div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                  {!(data.collab_requests ?? []).length ? <Empty title="No open collaboration requests" /> : null}
+                </div>
+              </Section>
             </TabsContent>
             <TabsContent value="assessment">
               <Section title="Guided PQC readiness questionnaire" description={`Status: ${data.questionnaire.status} · completeness ${Math.round(data.questionnaire.completeness * 100)}%. Submitted answers are recorded as a self-declaration (not independent verification).`}>
@@ -194,7 +264,13 @@ export default function PortalPage() {
                   <div className="space-y-2">
                     {data.attestations.map((a) => (
                       <div key={a.id} className="rounded-lg border border-line bg-surface-2/40 p-3 text-xs">
-                        <div className="flex items-center justify-between"><span className="text-sm font-medium">{a.scope}</span>{a.revoked ? <Badge color="#EF4444">revoked</Badge> : <Button size="sm" variant="ghost" onClick={() => revoke(a.id)}>Revoke</Button>}</div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-medium">{a.scope}</span>
+                          <div className="flex items-center gap-1.5">
+                            <Badge color={a.trust_level === "independently_verified" ? "#22C55E" : a.trust_level === "evidence_supported" ? "#22D3EE" : "#F59E0B"}>{fmt.label(a.trust_level ?? "self_declared")}</Badge>
+                            {a.revoked ? <Badge color="#EF4444">revoked</Badge> : <Button size="sm" variant="ghost" onClick={() => revoke(a.id)}>Revoke</Button>}
+                          </div>
+                        </div>
                         <div className="text-ink-3">Issued {fmt.date(a.issued_at)} · expires {fmt.date(a.expires_at)}</div>
                         {Object.entries(a.claims).map(([k, v]) => <div key={k} className="flex justify-between"><span className="text-ink-2">{k}{a.disclosed.includes(k) ? "" : " (private)"}</span><span className="font-mono">{String(v)}</span></div>)}
                       </div>

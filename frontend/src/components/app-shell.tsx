@@ -4,13 +4,13 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Activity, Atom, Bot, Briefcase, Building2, ChevronDown, ChevronLeft, ChevronRight, DollarSign, FileText, FlaskConical, Gauge, Hourglass,
+  Activity, Atom, Award, Bell, BookOpen, Bot, Briefcase, Building2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, DollarSign, FileText, Flame, FlaskConical, Gauge, Hourglass,
   LayoutDashboard,
   FileSearch,
   BrainCircuit,
   Mic,
   Compass,
-  Radar, ListOrdered, LogOut, Menu, Network, Route, Settings, ShieldCheck, SlidersHorizontal, TrendingUp, Layers, X,
+  Radar, ListOrdered, LogOut, Menu, Network, Route, Scale, ScrollText, Settings, ShieldCheck, SlidersHorizontal, TrendingUp, Layers, Users, History, X, KeyRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -64,6 +64,7 @@ const NAV: { group: string; badge?: string; collapsible?: boolean; items: { href
       { href: "/copilot", label: "Migration Copilot", icon: Bot },
       { href: "/budget", label: "Budget Simulator", icon: DollarSign },
       { href: "/upgrade-priorities", label: "Upgrade Priorities", icon: Route, n: 6 },
+      { href: "/procurement", label: "PQC Procurement Clauses", icon: Scale },
       { href: "/financial", label: "Financial Exposure", icon: DollarSign },
       { href: "/simulator", label: "What-If Simulator", icon: FlaskConical },
     ],
@@ -71,8 +72,30 @@ const NAV: { group: string; badge?: string; collapsible?: boolean; items: { href
   {
     group: "05 · Monitor",
     items: [
+      { href: "/scorecard", label: "Readiness Scorecard", icon: Award },
+      { href: "/certificates", label: "Certificate Watchboard", icon: KeyRound },
+      { href: "/concentration", label: "SPOF Heatboard", icon: Flame },
       { href: "/predictive", label: "Predictive & Warnings", icon: TrendingUp },
+      { href: "/webhooks", label: "Alert Webhooks", icon: Bell },
       { href: "/drift", label: "Drift Monitoring", icon: Activity },
+    ],
+  },
+  {
+    group: "06 · Govern",
+    items: [
+      { href: "/decisions", label: "Decision Centre", icon: ShieldCheck },
+      { href: "/compliance", label: "Compliance Intelligence", icon: ClipboardCheck },
+      { href: "/slas", label: "Remediation SLAs", icon: Activity },
+      { href: "/collaboration", label: "Supplier Collaboration", icon: Users },
+      { href: "/attestations", label: "Attestation Ledger", icon: ScrollText },
+      { href: "/audit", label: "Audit Trail Explorer", icon: History },
+    ],
+  },
+  {
+    group: "07 · Learn & Compare",
+    items: [
+      { href: "/knowledge", label: "Knowledge Centre", icon: BookOpen },
+      { href: "/alternative-suppliers", label: "Alternative Suppliers", icon: Scale },
     ],
   },
   {
