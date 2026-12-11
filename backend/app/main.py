@@ -12,10 +12,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
 
-from .config import get_settings
+from .config import get_settings, validate_production_security
 from .database import SessionLocal, get_engine
 from .models import Organisation
-from .routers import admin, ai_reports, analyst, analytics, auth, doc_intel, evidence, industries, planning, portal, reports, suppliers, voice
+from .routers import admin, ai_reports, analyst, analytics, auth, automation, copilot, doc_intel, evidence, governance, industries, planning, portal, predictive, reports, suppliers, voice
 from .security import client_ip, rate_limiter
 from .services import pipeline
 
@@ -40,6 +40,7 @@ async def drift_loop(interval_min: int) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
+    validate_production_security(s)
     Path(s.storage_dir).mkdir(parents=True, exist_ok=True)
     get_engine()
     task = None
@@ -92,7 +93,7 @@ async def unhandled(request: Request, exc: Exception):
     return JSONResponse({"detail": "Internal server error. The incident has been logged."}, status_code=500)
 
 
-for r in (auth.router, industries.router, suppliers.router, evidence.router, analytics.router, planning.router, admin.router, reports.router, portal.router, analyst.router, analyst.ai_router, doc_intel.router, ai_reports.router, voice.router):
+for r in (auth.router, industries.router, suppliers.router, evidence.router, analytics.router, planning.router, admin.router, reports.router, portal.router, analyst.router, analyst.ai_router, doc_intel.router, ai_reports.router, voice.router, automation.router, predictive.router, copilot.router, governance.router):
     app.include_router(r)
 
 

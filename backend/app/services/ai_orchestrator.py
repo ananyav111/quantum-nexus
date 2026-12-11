@@ -5,16 +5,31 @@ import json
 import re
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
-from ..engines import finance, scoring
+from ..engines import copilot as copilot_engine, finance, predictive as predictive_engine, scoring
 from ..engines.defaults import SCHEDULER_DEFAULTS
 from ..engines.industries import get_industry_template
 from ..engines.rag import RetrievedChunk, rank_chunks, sanitize_untrusted_text
 from ..engines.scoring import STATUS_LABELS
-from ..engines.whatif import apply as apply_whatif
-from ..models import MigrationPlan, MonitoringEvent, Organisation, RagChunk, RagDocument
+from ..engines.whatif import apply as apply_whatif, run as run_whatif
+from ..models import (
+    CryptoDiscovery,
+    DiscoveredSupplier,
+    EarlyWarningAlert,
+    Entity,
+    EvidenceTask,
+    MigrationOptimisationRun,
+    MigrationPlan,
+    MigrationRecommendation,
+    MonitoringEvent,
+    OnboardingState,
+    Organisation,
+    RagChunk,
+    RagDocument,
+    RiskSnapshot,
+)
 from ..security import Principal
 from ..services.ai_providers import synthesise_with_fallback
 from ..services.knowledge_seed import ensure_knowledge_seeded
@@ -100,17 +115,29 @@ def _format_mode_text(
     mode: str,
     facts: list[str],
     assumptions: list[str],
+    predictions: list[str] | None = None,
+    optimisation_results: list[str] | None = None,
+    calculated_results: list[str] | None = None,
     recommendations: list[str],
     missing_info: list[str],
     kb_hits: list[RetrievedChunk],
     learn_more: list[dict[str, str]],
 ) -> str:
     parts: list[str] = []
+    predictions = predictions or []
+    optimisation_results = optimisation_results or []
+    calculated_results = calculated_results or []
     if mode == "beginner":
         parts.append("Plain-English Summary:")
         parts.append(facts[0] if facts else "Reviewing available workspace and PQC knowledge records.")
         if len(facts) > 1:
             parts.append("\nVerified Facts:\n" + "\n".join(f"- {f}" for f in facts[1:]))
+        if calculated_results:
+            parts.append("\nCalculated Results:\n" + "\n".join(f"- {c}" for c in calculated_results))
+        if optimisation_results:
+            parts.append("\nOptimisation & Budget Results (HiGHS Solver):\n" + "\n".join(f"- {o}" for o in optimisation_results))
+        if predictions:
+            parts.append("\nProjected Trends & Scenarios (Estimates, Not Guarantees):\n" + "\n".join(f"- {p}" for p in predictions))
         if assumptions:
             parts.append("\nWhat Is Assumed (Not Yet Proven):\n" + "\n".join(f"- {a}" for a in assumptions))
         if recommendations:
@@ -123,6 +150,10 @@ def _format_mode_text(
         parts.append("Executive Takeaway:\n" + " ".join(facts[:2]))
         if len(facts) > 2:
             parts.append("\nKey Verified Indicators:\n" + "\n".join(f"- {f}" for f in facts[2:6]))
+        if optimisation_results:
+            parts.append("\nHiGHS Optimisation Results:\n" + "\n".join(f"- {o}" for o in optimisation_results[:4]))
+        if predictions:
+            parts.append("\nPredictive Outlook:\n" + "\n".join(f"- {p}" for p in predictions[:4]))
         if recommendations:
             parts.append("\nPriority Actions:\n" + "\n".join(f"- {r}" for r in recommendations[:4]))
         if assumptions or missing_info:
@@ -130,6 +161,10 @@ def _format_mode_text(
             parts.append("\nAssumptions & Evidence Gaps:\n" + "\n".join(f"- {c}" for c in caveats))
     else:  # analyst
         parts.append("Verified Facts (Workspace & Standards):\n" + "\n".join(f"- {f}" for f in facts))
+        if optimisation_results:
+            parts.append("\nHiGHS Mathematical Optimisation Results:\n" + "\n".join(f"- {o}" for o in optimisation_results))
+        if predictions:
+            parts.append("\nPredictive Model Signals & Projections:\n" + "\n".join(f"- {p}" for p in predictions))
         if assumptions:
             parts.append("\nModel & Analytical Assumptions:\n" + "\n".join(f"- {a}" for a in assumptions))
         if missing_info:
@@ -170,6 +205,9 @@ def answer_question(
 
     facts: list[str] = []
     assumptions: list[str] = []
+    predictions: list[str] = []
+    optimisation_results: list[str] = []
+    calculated_results: list[str] = []
     recommendations: list[str] = []
     missing_info: list[str] = []
     refs: list[dict[str, Any]] = []
@@ -271,6 +309,376 @@ def answer_question(
         refs.append(_ref("supplier", sid, s.name, f"/suppliers/{sid}"))
         if s.entity_id:
             refs.append(_ref("network", s.entity_id, f"Network view — {s.name}", f"/network?focus={s.entity_id}"))
+
+    # 4a. Phase 6: Emerging risk forecast, data sufficiency, & early warnings
+    elif re.search(r"(next\s*(3|6|12|six|twelve)?\s*months|emerging\s*risk|forecast|sufficient.*data|readiness\s*changed|early\s*warning|future\s*risk)", q):
+        intent = "emerging_risks_forecast"
+        snaps = [
+            {"date": r.captured_on.isoformat(), "avg_risk": r.avg_risk, "avg_confidence": r.avg_confidence, "migration_progress": r.readiness_pct, "readiness_pct": r.readiness_pct, "vulnerable_assets": r.vulnerable_assets}
+            for r in db.scalars(select(RiskSnapshot).where(RiskSnapshot.organisation_id == principal.organisation_id).order_by(RiskSnapshot.captured_on))
+        ]
+        ev_tasks = list(db.scalars(select(EvidenceTask).where(EvidenceTask.organisation_id == principal.organisation_id)))
+        assets_dicts = [{"asset_name": a.name, "algorithm": a.algorithm, "quantum_vulnerable": a.quantum_vulnerable, "migration_status": a.migration_status, "cert_expires_at": a.cert_expires_at} for a in all_assets]
+        analysis = predictive_engine.run_predictive_analysis(
+            snapshots=snaps,
+            assets=assets_dicts,
+            total_suppliers=m["total_suppliers"],
+            assessed_suppliers=m["assessed_suppliers"],
+            critical_suppliers=sum(1 for s in snap.suppliers.values() if s.criticality >= 4),
+            high_risk_suppliers=sum(1 for sc in scores.values() if sc.risk_category in ("critical", "high")),
+            ev_tasks_total=len(ev_tasks),
+            ev_tasks_approved=sum(1 for t in ev_tasks if t.status == "approved"),
+            horizon_months=6,
+        )
+        open_ew = list(db.scalars(select(EarlyWarningAlert).where(EarlyWarningAlert.organisation_id == principal.organisation_id, EarlyWarningAlert.status.notin_(["resolved", "dismissed"]))))
+        facts.append(f"{snap.organisation_name} has {len(snaps)} historical risk snapshot(s) and {len(open_ew)} open early warning alert(s).")
+        if analysis["sufficient_data"]:
+            for f in analysis["forecasts"][:4]:
+                predictions.append(f"[{f['title']} — {f['horizon']} ({f['confidence_level']} conf.)] {f['prediction']}")
+        else:
+            missing_info.append(f"Insufficient historical snapshot data ({len(snaps)} recorded; at least 3 dated snapshots required for time-series regression).")
+            predictions.append(f"Rule-based observation only (insufficient trend history): {analysis['summary']}")
+        for ew in open_ew[:3]:
+            facts.append(f"Early Warning [{ew.severity.upper()}]: {ew.title}")
+        assumptions.extend(analysis["assumptions"][:2])
+        recommendations.extend([f["recommended_action"] for f in analysis["forecasts"][:2]] or ["Capture periodic snapshots and evaluate Early Warnings regularly."])
+        refs.extend([_ref("page", 0, "Predictive & Early Warnings", "/predictive"), _ref("page", 0, "Digital Twin", "/twin")])
+
+    # 4b. Phase 6: Dependency propagation, largest dependency weakness, & service-connected suppliers
+    elif re.search(r"(largest\s*(dependency|impact|risk)|biggest\s*weakness|connected\s*to|depend\s*on\s*vulnerable|propagation|propagat)", q):
+        intent = "dependency_propagation_risk"
+        prop = predictive_engine.propagate_risk(snap, scores)
+        prop_nodes = prop["nodes"]
+        if not prop_nodes:
+            missing_info.append(f"No dependency graph nodes exist yet in {snap.organisation_name}.")
+            recommendations.append("Map business services, applications, and suppliers in Guided Onboarding or Network View.")
+        else:
+            svcs = [n for n in snap.nodes.values() if n.entity_type == "business_service" and n.name.lower() in q]
+            if svcs:
+                target_svc = svcs[0]
+                pnode = next((x for x in prop_nodes if x["node_id"] == target_svc.id), None)
+                facts.append(f"Business service '{target_svc.name}' has combined propagated exposure {pnode['combined_risk'] if pnode else 0}/100 ({pnode['risk_category'] if pnode else 'low'}).")
+                if pnode and pnode["propagated_from"]:
+                    for src in pnode["propagated_from"][:5]:
+                        pnames = " -> ".join(pt["name"] for pt in src.get("path", []))
+                        facts.append(f"Connected upstream driver '{src['source_name']}' contributes {src['propagated_score']}/100 along path: {pnames}.")
+                else:
+                    missing_info.append(f"No upstream vulnerable suppliers are linked to '{target_svc.name}' yet.")
+            else:
+                top_prop = sorted(prop_nodes, key=lambda x: (-x["indirect_risk"], -x["combined_risk"]))[:5]
+                top_sup = sorted(scores.values(), key=lambda x: -(x.blast.score if x.blast else 0))[:3]
+                if top_sup:
+                    s0 = snap.suppliers[top_sup[0].supplier_id]
+                    facts.append(f"Largest supplier blast radius: '{s0.name}' (blast {top_sup[0].blast.score if top_sup[0].blast else 0}/100, risk {top_sup[0].risk_score}/100).")
+                    refs.append(_ref("supplier", s0.id, s0.name, f"/suppliers/{s0.id}"))
+                for pn in top_prop[:3]:
+                    if pn["propagated_from"]:
+                        p0 = pn["propagated_from"][0]
+                        pnames = " -> ".join(pt["name"] for pt in p0.get("path", []))
+                        facts.append(f"{pn['name']} ({pn['entity_type'].replace('_', ' ')}): direct risk {pn['direct_risk']}, indirect propagated risk {pn['indirect_risk']} via {p0['source_name']} ({pnames}).")
+            predictions.append("Propagated risk scores model potential operational cascade if an upstream vulnerable node fails or is delayed, without claiming confirmed compromise.")
+            assumptions.append("Propagation uses simple-path attenuation (0.72 per hop) to avoid cycle loops and diamond-path double-counting.")
+            recommendations.append("Inspect Direct vs Indirect risk paths in Predictive Risk Propagation and Network Map.")
+        refs.extend([_ref("page", 0, "Network Map", "/network"), _ref("page", 0, "Risk Propagation", "/predictive?tab=propagation")])
+
+    # 4c. Phase 6: Non-persistent What-If impact when critical supplier fails or migrates
+    elif re.search(r"(what\s*happens\s*if|most\s*critical\s*supplier|if\s+our.*supplier\s*(fails|unavailable)|which\s*suppliers\s*support\s*our\s*most\s*critical)", q) and "budget" not in q and "accelerated" not in q and snap.suppliers:
+        intent = "critical_supplier_whatif"
+        crit_sup = max(snap.suppliers.values(), key=lambda s: (s.criticality, scores[s.id].blast.score if s.id in scores and scores[s.id].blast else 0, scores[s.id].risk_score if s.id in scores else 0))
+        res = run_whatif(snap, scores, [{"type": "supplier_unavailable", "supplier_id": crit_sup.id}], dict(SCHEDULER_DEFAULTS), dict(snap.financial_defaults))
+        facts.append(f"Highest-criticality supplier evaluated: '{crit_sup.name}' (criticality {crit_sup.criticality}/5, baseline risk {scores[crit_sup.id].risk_score}/100).")
+        if res["disrupted_services"]:
+            predictions.append(f"[SIMULATED OUTAGE] If {crit_sup.name} becomes unavailable, {len(res['disrupted_services'])} downstream node(s) are disrupted: {', '.join(res['disrupted_services'][:6])}.")
+        else:
+            missing_info.append(f"No downstream business services are mapped under '{crit_sup.name}' yet.")
+        predictions.append(f"[SIMULATED METRICS] Average ecosystem risk shifts from {res['baseline']['avg_risk']} to {res['simulated']['avg_risk']}; MILP residual risk moves to {res['simulated']['migration']['residual_risk_pct']}%.")
+        assumptions.append("What-If scenarios are non-persistent simulations based on mapped dependencies and do not mutate real records.")
+        recommendations.append(f"Compare replacement and early-migration scenarios for {crit_sup.name} in the What-If Simulator and Digital Twin.")
+        refs.extend([_ref("page", 0, "What-If Simulator", f"/simulator?supplier_id={crit_sup.id}"), _ref("page", 0, "Digital Twin", "/twin")])
+
+    # 4d. Phase 7: Migration Copilot, HiGHS Optimisation Results & Budget Simulator
+    elif re.search(r"(cheapest\s*feasible|optimi[sz]er|migration\s*sequence|accelerated\s*migration|budget\s*(decrease|cut|drop|reduct)|crypto.*assets?\s*should.*migrate\s*first|which\s*(apps?|applications?|migrations?).*blocked|migration\s*dependenc|reducing.*risk.*highest.priority|highest.priority\s*assets)", q):
+        intent = "migration_copilot"
+        recs = list(
+            db.scalars(
+                select(MigrationRecommendation)
+                .where(MigrationRecommendation.organisation_id == principal.organisation_id)
+                .order_by(desc(MigrationRecommendation.priority_score), MigrationRecommendation.id)
+            )
+        )
+        latest_run = db.scalar(
+            select(MigrationOptimisationRun)
+            .where(MigrationOptimisationRun.organisation_id == principal.organisation_id)
+            .order_by(desc(MigrationOptimisationRun.created_at), desc(MigrationOptimisationRun.id))
+        )
+        blocked_recs = [r for r in recs if r.workflow_status == "blocked"]
+        if not recs:
+            missing_info.append(f"No asset-level Migration Copilot recommendations have been generated for {snap.organisation_name} yet.")
+            recommendations.append("Open AI Migration Copilot (/copilot) to analyse cryptographic assets and run HiGHS optimisation.")
+        else:
+            facts.append(
+                f"{snap.organisation_name} tracks {len(recs)} asset migration plan item(s): "
+                f"{sum(1 for r in recs if (r.priority_override or r.priority_tier) == 'critical')} critical, "
+                f"{sum(1 for r in recs if r.workflow_status == 'completed')} completed, "
+                f"and {len(blocked_recs)} currently blocked."
+            )
+            if "budget" in q or "accelerated" in q:
+                base_b = copilot_engine.calculate_budget_scenario({"assets_in_scope": len(recs), "applications_in_scope": max(1, m.get("applications", 1))}, scenario_type="standard")
+                acc_b = copilot_engine.calculate_budget_scenario({"assets_in_scope": len(recs), "applications_in_scope": max(1, m.get("applications", 1))}, scenario_type="accelerated")
+                reduced_cap = round(base_b["total_available_budget"] * 0.80, 2)
+                optimisation_results.append(
+                    f"[Budget Simulator Estimate] Standard 12-month estimate: ${base_b['total_estimated_cost']:,.0f}; Accelerated 6-month estimate: ${acc_b['total_estimated_cost']:,.0f} "
+                    f"(+$ {acc_b['total_estimated_cost'] - base_b['total_estimated_cost']:,.0f} premium)."
+                )
+                optimisation_results.append(
+                    f"If available budget decreases by 20% to ${reduced_cap:,.0f}, estimated overrun is ${max(0.0, base_b['total_estimated_cost'] - reduced_cap):,.0f}; re-run HiGHS 'max_critical_within_budget' to select the highest-value subset."
+                )
+            elif "cheapest" in q:
+                need = [r for r in recs if r.workflow_status != "completed" and r.purpose_class not in ("quantum_resistant", "hybrid_pqc")][:40]
+                key_to_id = {r.rec_key: r.id for r in need}
+                opt_items = [
+                    copilot_engine.OptItem(
+                        id=r.id, asset_name=r.asset_name, cost=r.estimated_cost, effort_hours=r.estimated_effort_hours,
+                        risk_score=r.priority_score, priority_tier=(r.priority_override or r.priority_tier),
+                        critical=((r.priority_override or r.priority_tier) == "critical"),
+                        depends_on_ids=[key_to_id[k] for k in r.dependencies if k in key_to_id],
+                    )
+                    for r in need
+                ]
+                res = copilot_engine.optimise_with_highs(opt_items, objective_mode="min_cost", horizon_months=12, monthly_capacity_hours=320.0)
+                optimisation_results.append(
+                    f"[{res['solver_name']} · {res['solver_status'].upper()} in {res['solve_time_ms']} ms] {res['solver_message']}"
+                )
+                if res["summary"].get("constraints_satisfied"):
+                    optimisation_results.append(
+                        f"Cheapest feasible critical schedule: ${res['summary']['total_cost']:,.0f} across {res['summary']['selected_count']} mandatory asset(s), "
+                        f"finishing by Month {res['summary']['total_months']} ({res['summary']['expected_risk_reduction_pct']}% weighted risk reduction)."
+                    )
+                else:
+                    for c in res["summary"].get("infeasibility_conflicts", []):
+                        optimisation_results.append(f"Constraint conflict: {c}")
+            else:
+                for r in recs[:5]:
+                    eff_p = (r.priority_override or r.priority_tier).upper()
+                    facts.append(f"[{eff_p} {r.priority_score}] {r.asset_name} ({r.current_algorithm}) -> {r.recommended_target} ({r.target_standard}); status: {r.workflow_status}.")
+                if blocked_recs:
+                    facts.append("Blocked items: " + ", ".join(f"{b.asset_name} ({b.implementation_notes or 'awaiting dependency/approval'})" for b in blocked_recs[:4]))
+                if latest_run:
+                    s = latest_run.summary or {}
+                    optimisation_results.append(
+                        f"[Latest HiGHS Run '{latest_run.name}' · {latest_run.solver_status.upper()}] Objective '{latest_run.objective_mode}' scheduled {s.get('selected_count', 0)} item(s), "
+                        f"cost ${s.get('total_cost', 0):,.0f}, expected risk reduction {s.get('expected_risk_reduction_pct', 0)}%."
+                    )
+                else:
+                    missing_info.append("No saved HiGHS optimisation run exists yet for this workspace — run HiGHS Optimiser in /copilot.")
+            assumptions.append("Cost/effort outputs are planning estimates from editable financial & capacity assumptions, not verified vendor quotes.")
+            recommendations.append("Review top critical items in AI Migration Copilot (/copilot) and validate HiGHS schedules under realistic budget caps in /budget.")
+        refs.extend([_ref("page", 0, "AI Migration Copilot", "/copilot"), _ref("page", 0, "Budget Simulator", "/budget")])
+
+    # 4e. Phase 8: Compliance Gaps, Cert Watchboard, Readiness Scorecard, SPOFs, SLAs, Procurement, Decisions
+    elif re.search(r"(compliance\s*gaps?|which\s*controls|cnsa\s*2\.0.*gap|certificate.*expir|cert.*watchboard|x\.509.*expir|readiness\s*score|score\s*low|scorecard|single\s*point|spof|concentration|overdue\s*sla|remediation\s*sla|procurement\s*clause|contract\s*clause|executive\s*decision|audit\s*chain|tamper)", q):
+        from . import governance_service as gov_svc
+
+        if re.search(r"(compliance\s*gaps?|which\s*controls|cnsa\s*2\.0.*gap)", q):
+            intent = "compliance_gaps"
+            comp = gov_svc.get_compliance_dashboard(db, principal.organisation_id)
+            s_comp = comp["summary"]
+            facts.append(
+                f"Compliance readiness tracker: {s_comp['implemented']}/{s_comp['total']} implemented, "
+                f"{s_comp['partially_implemented']} partially implemented, and {s_comp['gaps_open']} open gap(s)."
+            )
+            for c in [x for x in comp["controls"] if x["status"] in ("not_assessed", "not_implemented", "evidence_required", "partially_implemented")][:5]:
+                facts.append(f"[{c['framework']} {c['requirement_id']}] {c['title']} — status: {c['status']}, verification: {c['verification_status']}.")
+            assumptions.append("Internal readiness tracking does not constitute external regulatory accreditation or formal audit certification.")
+            recommendations.append("Link verified evidence items and assign owners + SLA tasks to open controls in Compliance Intelligence.")
+            refs.append(_ref("page", 0, "Compliance Intelligence", "/compliance"))
+        elif re.search(r"(certificate.*expir|cert.*watchboard|x\.509.*expir)", q):
+            intent = "certificate_watchboard"
+            wb = gov_svc.get_certificate_watchboard(db, principal.organisation_id)
+            ws = wb["summary"]
+            facts.append(
+                f"Inventory-based Certificate Watchboard tracks {ws['total']} certificate(s): {ws['expired']} expired, "
+                f"{ws['expiring_30d']} expiring within 30d, {ws['expiring_90d']} within 90d, and {ws['quantum_vulnerable']} quantum-vulnerable."
+            )
+            for cert in wb["certificates"][:5]:
+                facts.append(f"{cert['asset_name']} ({cert['algorithm']}): conditions {', '.join(cert['conditions'])}; issuer {cert['cert_issuer'] or 'unknown'}.")
+            if ws["missing_migration_plan"]:
+                missing_info.append(f"{ws['missing_migration_plan']} certificate(s) lack linked migration plans.")
+            recommendations.append("Prioritise expired or <30d quantum-vulnerable certificates via Remediation SLAs and ML-DSA renewal targets.")
+            refs.append(_ref("page", 0, "Certificate Watchboard", "/certificates"))
+        elif re.search(r"(readiness\s*score|score\s*low|scorecard)", q):
+            intent = "readiness_scorecard"
+            sc_data = gov_svc.compute_readiness_scorecard_payload(db, principal.organisation_id)
+            calculated_results.append(
+                f"Overall Quantum Readiness Score: {sc_data['overall_score']}/100 ({sc_data['status_label']}), "
+                f"data completeness {sc_data['data_completeness_pct']}% ({sc_data['confidence_level']} confidence)."
+            )
+            weak = sorted(sc_data["dimensions"], key=lambda d: d["score"])[:4]
+            for d in weak:
+                facts.append(f"Dimension '{d['label']}': {d['score']}/100 (weight {d['weight_pct']}%) — {d['rationale']}.")
+            missing_info.extend(sc_data["missing_info"][:4])
+            assumptions.append("Scorecard uses configurable weighted operational formulas; missing dimensions strictly score 0 and never pass automatically.")
+            recommendations.append("Address the lowest-scoring dimensions and upload missing CBOM/evidence records to replace provisional zeros.")
+            refs.append(_ref("page", 0, "Quantum Readiness Scorecard", "/scorecard"))
+        elif re.search(r"(single\s*point|spof|concentration)", q):
+            intent = "spof_concentration"
+            hm = gov_svc.get_concentration_heatboard(db, principal.organisation_id)
+            hs = hm["summary"]
+            facts.append(
+                f"Ecosystem concentration analysis identifies {hs['spof_suppliers']} SPOF supplier(s), "
+                f"{hs['total_bottlenecks']} downstream bottleneck(s), and {hs['single_supplier_apps']} single-supplier application(s)."
+            )
+            for b in hm["bottlenecks"][:4]:
+                facts.append(f"{b['name']} (conc. {b['concentration_score']}/100, {b['affected_services_count']} services): origin {b['dependency_origin']}.")
+            recommendations.append("Compare backup suppliers in Alternative Supplier Intelligence and mitigate SPOFs in Upgrade Priorities.")
+            refs.extend([_ref("page", 0, "Concentration & SPOF Heatboard", "/concentration"), _ref("page", 0, "Alternative Suppliers", "/alternative-suppliers")])
+        elif re.search(r"(overdue\s*sla|remediation\s*sla)", q):
+            intent = "remediation_slas"
+            sla_d = gov_svc.list_slas(db, principal.organisation_id)
+            ss = sla_d["summary"]
+            facts.append(f"Remediation SLA Tracker: {ss['open']} open, {ss['overdue']} overdue, {ss['pending_verification']} awaiting verification, and {ss['closed_verified']} verified closed.")
+            for item in [x for x in sla_d["items"] if x["overdue"] or x["status"] != "closed"][:5]:
+                facts.append(f"[{item['priority'].upper()} · {item['status']}] {item['title']} (owner: {item['owner'] or 'unassigned'}, due: {item['due_date'] or 'unset'}).")
+            recommendations.append("Attach concrete closure evidence before reviewer sign-off; SLAs never auto-close when deadlines pass.")
+            refs.append(_ref("page", 0, "Remediation SLA Tracker", "/slas"))
+        elif re.search(r"(procurement\s*clause|contract\s*clause)", q):
+            intent = "procurement_clauses"
+            pr = gov_svc.list_procurement_clauses(db, principal.organisation_id)
+            facts.append(f"{len(pr['items'])} saved PQC procurement clause draft(s) exist across {len(pr['categories'])} legal/security clause categories.")
+            assumptions.append("Generated contract clauses are structured drafts for legal and procurement review only — not formal legal advice.")
+            recommendations.append("Generate CBOM disclosure and NIST FIPS 203/204/205 migration clauses in PQC Procurement Clauses.")
+            refs.append(_ref("page", 0, "PQC Procurement Clauses", "/procurement"))
+        elif re.search(r"(audit\s*chain|tamper)", q):
+            intent = "audit_integrity"
+            chain = gov_svc.verify_audit_chain(db, principal.organisation_id)
+            facts.append(f"SHA-256 hash-chain verification across {chain['chained_records']} audit log entry/entries: valid={chain['chain_valid']}.")
+            if not chain["chain_valid"]:
+                facts.append(f"Tampering/mismatch detected at entry id={chain['broken_at_id']}: {chain['note']}.")
+            refs.append(_ref("page", 0, "Enterprise Audit Trail", "/audit"))
+        else:
+            intent = "executive_decisions"
+            dc = gov_svc.get_decision_centre(db, principal.organisation_id)
+            ev = dc["executive_view"]
+            facts.append(
+                f"Decision Centre: readiness {ev['overall_readiness_score']}/100 ({ev['readiness_status']}), "
+                f"{ev['critical_vulnerable_assets']} open vulnerable asset(s), {ev['overdue_remediations']} overdue SLA(s), "
+                f"and {len(dc['decisions'])} formal decision record(s)."
+            )
+            recommendations.append("Review pending executive decisions and track remediation owners in the Decision Centre.")
+            refs.append(_ref("page", 0, "Enterprise Decision Centre", "/decisions"))
+
+    # 5a. Phase 5: Unverified suppliers (staged discoveries + unverified existing suppliers)
+    elif re.search(r"(not been verified|unverified.*supplier|supplier.*unverified|which suppliers.*verified)", q):
+        intent = "unverified_suppliers"
+        pending_cand = list(
+            db.scalars(
+                select(DiscoveredSupplier).where(
+                    DiscoveredSupplier.organisation_id == principal.organisation_id,
+                    DiscoveredSupplier.status.in_(["discovered", "pending_review"]),
+                )
+            )
+        )
+        unverified_sups = [x for x in ranked if x.confidence.level in ("low", "unknown") or not snap.suppliers[x.supplier_id].evidence]
+        facts.append(
+            f"{len(pending_cand)} discovered supplier candidate(s) await review in Smart Discovery, and {len(unverified_sups)} registered supplier(s) have low/unknown evidence confidence."
+        )
+        for c in pending_cand[:5]:
+            facts.append(f"Candidate '{c.name}' (status: {c.status}, source: {c.data_source}, confidence: {c.confidence_level}).")
+        for sc in unverified_sups[:5]:
+            s = snap.suppliers[sc.supplier_id]
+            facts.append(f"Registered supplier '{s.name}': confidence {sc.confidence.score}/100 ({sc.confidence.level}).")
+            refs.append(_ref("supplier", s.id, s.name, f"/suppliers/{s.id}"))
+        if not pending_cand and not unverified_sups:
+            missing_info.append("No suppliers or discovered candidates are recorded in this workspace yet.")
+        recommendations.append("Review and approve/reject pending candidates in Smart Discovery and request CBOM/X.509 proof from low-confidence suppliers.")
+        refs.append(_ref("page", 0, "Smart Discovery", "/discovery"))
+
+    # 5b. Phase 5: Applications still needing cryptographic inventory
+    elif re.search(r"(application.*crypto|application.*inventory|need cryptographic inventory)", q):
+        intent = "apps_missing_inventory"
+        apps = list(
+            db.scalars(
+                select(Entity).where(Entity.organisation_id == principal.organisation_id, Entity.entity_type == "application")
+            )
+        )
+        approved_disc = list(
+            db.scalars(
+                select(CryptoDiscovery).where(
+                    CryptoDiscovery.organisation_id == principal.organisation_id,
+                    CryptoDiscovery.status == "approved",
+                    CryptoDiscovery.application_entity_id.is_not(None),
+                )
+            )
+        )
+        covered_ids = {d.application_entity_id for d in approved_disc}
+        if not apps:
+            missing_info.append(f"No applications have been mapped yet for {snap.organisation_name}.")
+            recommendations.append("Register your critical applications in Step 3 of Guided Onboarding.")
+            refs.append(_ref("page", 0, "Guided Onboarding", "/onboarding"))
+        else:
+            uncovered = [a for a in apps if a.id not in covered_ids]
+            facts.append(f"{len(uncovered)} of {len(apps)} mapped application(s) still have no approved cryptographic inventory linked.")
+            for a in uncovered[:8]:
+                facts.append(f"{a.name} (criticality {a.criticality}/5) — needs CBOM, X.509 certificate, or cipher configuration.")
+            if uncovered:
+                missing_info.append(f"{len(uncovered)} application(s) lack verified cryptographic algorithm records.")
+            recommendations.append("Run Cryptographic Discovery for uncovered applications and approve extracted findings after review.")
+            refs.extend([_ref("page", 0, "Smart Discovery", "/discovery"), _ref("page", 0, "Guided Onboarding", "/onboarding")])
+
+    # 5c. Phase 5: Evidence upload checklist guidance
+    elif re.search(r"(what evidence|evidence should i upload|evidence checklist|required evidence)", q):
+        intent = "evidence_checklist"
+        tasks = list(
+            db.scalars(select(EvidenceTask).where(EvidenceTask.organisation_id == principal.organisation_id))
+        )
+        if not tasks:
+            missing_info.append("No industry-tailored evidence checklist has been generated yet.")
+            recommendations.append("Generate your smart evidence checklist under Evidence & Discovery -> Collection Checklist.")
+        else:
+            pending_t = [t for t in tasks if t.status in {"not_requested", "requested", "rejected", "expired"}]
+            review_t = [t for t in tasks if t.status in {"submitted", "under_review"}]
+            approved_t = [t for t in tasks if t.status == "approved"]
+            facts.append(
+                f"Evidence Checklist status: {len(approved_t)} approved, {len(review_t)} awaiting human review, and {len(pending_t)} still requiring upload/submission."
+            )
+            for t in sorted(pending_t, key=lambda x: (not x.required, x.id))[:6]:
+                facts.append(f"[{'Required' if t.required else 'Optional'}] {t.title} ({t.category.replace('_', ' ')}) — {t.status}.")
+            recommendations.append("Upload supporting CBOMs, X.509 certificates, or policies against required evidence tasks and submit for human review.")
+        refs.append(_ref("page", 0, "Smart Evidence Checklist", "/evidence?tab=checklist"))
+
+    # 5d. Phase 5: Next steps / improve readiness / onboarding completion
+    elif re.search(r"(what should i complete next|complete next|improve.*readiness|onboarding)", q):
+        intent = "next_onboarding_steps"
+        ob = db.scalar(select(OnboardingState).where(OnboardingState.organisation_id == principal.organisation_id))
+        pending_c_sup = db.query(DiscoveredSupplier).filter(
+            DiscoveredSupplier.organisation_id == principal.organisation_id,
+            DiscoveredSupplier.status.in_(["discovered", "pending_review"]),
+        ).count()
+        pending_c_alg = db.query(CryptoDiscovery).filter(
+            CryptoDiscovery.organisation_id == principal.organisation_id,
+            CryptoDiscovery.status == "pending_review",
+        ).count()
+        open_tasks = db.query(EvidenceTask).filter(
+            EvidenceTask.organisation_id == principal.organisation_id,
+            EvidenceTask.status != "approved",
+        ).count()
+        facts.append(
+            f"{snap.organisation_name}: onboarding step {ob.current_step if ob else 1}/7; {m['assessed_suppliers']}/{m['total_suppliers']} suppliers assessed; {len(all_assets)} crypto asset(s) approved."
+        )
+        facts.append(
+            f"Pending review queues: {pending_c_sup} supplier candidate(s), {pending_c_alg} cryptographic finding(s), and {open_tasks} open evidence checklist task(s)."
+        )
+        if not all_assets:
+            missing_info.append("No approved cryptographic assets exist yet.")
+        if pending_c_sup:
+            recommendations.append(f"Approve or reject {pending_c_sup} discovered supplier candidate(s) in Smart Discovery.")
+        if pending_c_alg:
+            recommendations.append(f"Review {pending_c_alg} discovered cryptographic algorithm(s) so confirmed RSA/ECC exposures enter your inventory.")
+        if open_tasks:
+            recommendations.append(f"Complete {open_tasks} outstanding evidence task(s) to raise evidence confidence.")
+        if not recommendations:
+            recommendations.append("Continue monitoring drift events and refresh MILP migration waves under Upgrade Priorities.")
+        refs.extend([_ref("page", 0, "Guided Onboarding", "/onboarding"), _ref("page", 0, "Smart Discovery", "/discovery")])
 
     # 5. Missing evidence / missing info
     elif re.search(r"(missing|gap|incomplete|insufficient)", q):
@@ -463,6 +871,9 @@ def answer_question(
         mode=mode,
         facts=facts,
         assumptions=assumptions,
+        predictions=predictions,
+        optimisation_results=optimisation_results,
+        calculated_results=calculated_results,
         recommendations=recommendations,
         missing_info=missing_info,
         kb_hits=kb_hits,
@@ -492,6 +903,8 @@ def answer_question(
             "mode": mode,
             "FACTS": facts,
             "ASSUMPTIONS": assumptions,
+            "PREDICTIONS": predictions,
+            "OPTIMISATION_RESULTS": optimisation_results,
             "RECOMMENDATIONS": recommendations,
             "MISSING_INFO": missing_info,
             "AUTHORITATIVE_EXCERPTS": [{"title": k.title, "section": k.section, "publisher": k.publisher, "excerpt": k.content[:500]} for k in kb_hits[:3]],
@@ -518,6 +931,9 @@ def answer_question(
         "answer": ai_res.text,
         "facts": facts,
         "assumptions": assumptions,
+        "predictions": predictions,
+        "optimisation_results": optimisation_results,
+        "calculated_results": calculated_results,
         "recommendations": recommendations,
         "missing_info": missing_info,
         "learn_more": learn_more,

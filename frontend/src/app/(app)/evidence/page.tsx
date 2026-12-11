@@ -1,6 +1,7 @@
 "use client";
 
 import { AiReportsPanel } from "@/components/ai-reports-panel";
+import { EvidenceChecklistPanel } from "@/components/evidence-checklist-panel";
 
 import * as React from "react";
 import Link from "next/link";
@@ -32,6 +33,7 @@ export default function EvidencePage() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="flex-wrap">
           <TabsTrigger value="evidence"><BadgeCheck /> Evidence repository</TabsTrigger>
+          <TabsTrigger value="checklist"><BadgeCheck /> Collection Checklist</TabsTrigger>
           <TabsTrigger value="inventory"><KeyRound /> Crypto inventory</TabsTrigger>
           <TabsTrigger value="reports"><FileText /> Reports</TabsTrigger>
           <TabsTrigger value="attestations"><ScrollText /> Attestations</TabsTrigger>
@@ -39,6 +41,7 @@ export default function EvidencePage() {
           <TabsTrigger value="audit"><History /> Audit timeline</TabsTrigger>
         </TabsList>
         <TabsContent value="evidence"><EvidenceTab suppliers={supplierList} /></TabsContent>
+        <TabsContent value="checklist"><EvidenceChecklistPanel /></TabsContent>
         <TabsContent value="inventory"><InventoryTab /></TabsContent>
         <TabsContent value="reports"><ReportsTab suppliers={supplierList} /></TabsContent>
         <TabsContent value="attestations"><AttestationsTab /></TabsContent>

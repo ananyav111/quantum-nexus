@@ -57,6 +57,29 @@ class Settings(BaseSettings):
     qpiai_opt_api_key: str = ""
 
 
+INSECURE_JWT_PLACEHOLDERS = {
+    "",
+    "dev-only-change-me-please-0123456789abcdef",
+    "change-me-to-a-long-random-string",
+    "secret",
+    "changeme",
+}
+
+
+def validate_production_security(s: Settings) -> None:
+    """Reject insecure JWT placeholder secrets in production and enforce secure cookie posture."""
+    if (s.environment or "").strip().lower() == "production":
+        secret = (s.jwt_secret or "").strip()
+        if secret in INSECURE_JWT_PLACEHOLDERS or len(secret) < 32:
+            raise RuntimeError(
+                "Security startup check failed: JWT_SECRET must be set to a strong, non-default secret (>= 32 characters) when ENVIRONMENT=production."
+            )
+        if not s.cookie_secure:
+            raise RuntimeError(
+                "Security startup check failed: COOKIE_SECURE=true must be set when ENVIRONMENT=production."
+            )
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

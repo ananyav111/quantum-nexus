@@ -51,7 +51,16 @@ class AcceptInviteIn(BaseModel):
 
 def _set_cookie(response: Response, token: str) -> None:
     s = get_settings()
-    response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="strict", secure=s.cookie_secure, max_age=s.jwt_expiry_minutes * 60, path="/")
+    is_prod = (s.environment or "").strip().lower() == "production"
+    response.set_cookie(
+        COOKIE_NAME,
+        token,
+        httponly=True,
+        samesite="strict",
+        secure=bool(s.cookie_secure or is_prod),
+        max_age=s.jwt_expiry_minutes * 60,
+        path="/",
+    )
 
 
 def _me(db: Session, user: User, org_id: int | None) -> dict:

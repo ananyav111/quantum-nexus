@@ -7,14 +7,16 @@ import {
   Background, Controls, Handle, MarkerType, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider, useReactFlow,
   type Edge, type Node, type NodeProps,
 } from "@xyflow/react";
-import { Building2, CircleDot, Cloud, CreditCard, Database, Fingerprint, KeyRound, Layers, Package, RotateCcw, Search, Server, Target, Waypoints, Zap } from "lucide-react";
+import { Building2, BrainCircuit, CircleDot, Cloud, CreditCard, Database, Fingerprint, KeyRound, Layers, LoaderCircle, Package, RotateCcw, Search, Server, Target, Waypoints, X, Zap } from "lucide-react";
 import { api, useApi } from "@/lib/api";
+import type { AiAnswer, PropagationNode } from "@/lib/types";
 import { STATUS_META, cn, fmt } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input, Select } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { AiStructuredAnswer } from "@/components/ai-structured-answer";
 import { CritDots, ErrorState, Kv, Loading, PageHeader, RiskBadge, StatusBadge, TierBadge, ConfidenceBadge } from "@/components/qn";
 
 interface GNode {
@@ -111,12 +113,18 @@ function NetworkInner() {
   const { data, error, loading, reload } = useApi<GraphResp>("/api/network");
   const rf = useReactFlow();
   const [scope, setScope] = React.useState<"key" | "all">("key");
+  const [viewMode, setViewMode] = React.useState<"technical" | "executive">("technical");
   const [tiers, setTiers] = React.useState<number[]>([1, 2, 3, 4]);
   const [riskF, setRiskF] = React.useState("");
   const [statusF, setStatusF] = React.useState("");
+  const [entityTypeF, setEntityTypeF] = React.useState("");
   const [search, setSearch] = React.useState("");
+  const [nlQuery, setNlQuery] = React.useState("");
+  const [nlBusy, setNlBusy] = React.useState(false);
+  const [nlAnswer, setNlAnswer] = React.useState<AiAnswer | null>(null);
   const [selected, setSelected] = React.useState<GNode | null>(null);
   const [blast, setBlast] = React.useState<Blast | null>(null);
+  const [propNode, setPropNode] = React.useState<PropagationNode | null>(null);
   const [blastMode, setBlastMode] = React.useState(true);
   const [showInternal, setShowInternal] = React.useState(true);
   const [drawer, setDrawer] = React.useState(false);
@@ -126,14 +134,16 @@ function NetworkInner() {
   const visible = React.useMemo(() => {
     if (!data) return [] as GNode[];
     return data.nodes.filter((n) => {
+      if (viewMode === "executive" && n.entity_type === "infrastructure") return false;
+      if (entityTypeF && (entityTypeF === "supplier" ? n.supplier_id === null : n.entity_type !== entityTypeF)) return false;
       if (n.supplier_id === null) return showInternal;
-      if (scope === "key" && !n.key && !(blast && blast.entity.id === n.id)) return false;
+      if ((scope === "key" || viewMode === "executive") && !n.key && !(blast && blast.entity.id === n.id)) return false;
       if (!tiers.includes(Math.min(n.tier ?? 1, 4))) return false;
       if (riskF && n.risk_category !== riskF) return false;
       if (statusF && n.status !== statusF) return false;
       return true;
     });
-  }, [data, scope, tiers, riskF, statusF, showInternal, blast]);
+  }, [data, scope, viewMode, tiers, riskF, statusF, entityTypeF, showInternal, blast]);
 
   const downSet = React.useMemo(() => new Set(blast && blastMode ? blast.downstream.map((d) => d.id) : []), [blast, blastMode]);
   const upSet = React.useMemo(() => new Set(blast && blastMode ? blast.upstream.map((d) => d.id) : []), [blast, blastMode]);
@@ -206,13 +216,33 @@ function NetworkInner() {
   const openNode = React.useCallback(async (n: GNode) => {
     setSelected(n);
     setDrawer(true);
+    setPropNode(null);
     try {
-      const b = await api.get<Blast>(`/api/network/blast/${n.id}`);
+      const [b, p] = await Promise.all([
+        api.get<Blast>(`/api/network/blast/${n.id}`),
+        api.get<{ nodes: PropagationNode[] }>(`/api/predictive/propagation?focus_node_id=${n.id}`).catch(() => ({ nodes: [] })),
+      ]);
       setBlast(b);
+      setPropNode(p.nodes.find((x) => x.node_id === n.id) ?? null);
     } catch {
       setBlast(null);
     }
   }, []);
+
+  const askNetworkAi = async (promptText?: string) => {
+    const q = (promptText ?? nlQuery).trim();
+    if (!q) return;
+    if (promptText) setNlQuery(promptText);
+    setNlBusy(true);
+    try {
+      const ans = await api.post<AiAnswer>("/api/ai/ask", { question: q, mode: viewMode === "executive" ? "executive" : "analyst" });
+      setNlAnswer(ans);
+    } catch {
+      setNlAnswer(null);
+    } finally {
+      setNlBusy(false);
+    }
+  };
 
   React.useEffect(() => {
     if (focusParam && data && !selected) {
@@ -251,28 +281,96 @@ function NetworkInner() {
         challenge="04"
         title="Supplier ecosystem digital twin"
         description="Every supplier, sub-supplier, application and business service — with blast-radius, shared-dependency and single-point-of-failure intelligence. Click any node."
-      />
-      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface/70 p-3">
-        <div className="relative min-w-[200px] flex-1">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
-          <Input className="pl-9" placeholder="Search nodes…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && matches.size) centerOn([...matches][0]); }} aria-label="Search nodes" />
-        </div>
-        <Select value={scope} onChange={(e) => setScope(e.target.value as "key" | "all")} aria-label="Scope">
-          <option value="key">Key ecosystem (critical suppliers &amp; concentration points)</option>
-          <option value="all">All suppliers</option>
-        </Select>
-        <div className="flex items-center gap-1 rounded-lg border border-line px-2 py-1">
-          {[1, 2, 3, 4].map((t) => (
-            <button key={t} onClick={() => setTiers((p) => (p.includes(t) ? p.filter((x) => x !== t) : [...p, t]))} className={cn("rounded px-2 py-1 font-mono text-[11px]", tiers.includes(t) ? "bg-primary/30 text-ink" : "text-ink-3")}>
-              T{t}{t === 4 ? "+" : ""}
+        actions={
+          <div className="flex items-center gap-1 rounded-xl border border-line bg-surface/80 p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode("executive")}
+              className={cn("rounded-lg px-3 py-1.5 text-xs font-medium", viewMode === "executive" ? "bg-cyan/15 text-cyan border border-cyan/40" : "text-ink-2 hover:text-ink")}
+            >
+              Executive View
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setViewMode("technical")}
+              className={cn("rounded-lg px-3 py-1.5 text-xs font-medium", viewMode === "technical" ? "bg-cyan/15 text-cyan border border-cyan/40" : "text-ink-2 hover:text-ink")}
+            >
+              Technical View
+            </button>
+          </div>
+        }
+      />
+      <div className="mb-3 space-y-2 rounded-xl border border-line bg-surface/70 p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[200px] flex-1">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
+            <Input className="pl-9" placeholder="Highlight node name…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && matches.size) centerOn([...matches][0]); }} aria-label="Search nodes" />
+          </div>
+          <Select value={scope} onChange={(e) => setScope(e.target.value as "key" | "all")} aria-label="Scope">
+            <option value="key">Key ecosystem (critical suppliers &amp; concentration points)</option>
+            <option value="all">All suppliers</option>
+          </Select>
+          <Select value={entityTypeF} onChange={(e) => setEntityTypeF(e.target.value)} aria-label="Entity type filter">
+            <option value="">All node types</option>
+            <option value="supplier">Suppliers only</option>
+            <option value="application">Applications</option>
+            <option value="business_service">Business services</option>
+          </Select>
+          <div className="flex items-center gap-1 rounded-lg border border-line px-2 py-1">
+            {[1, 2, 3, 4].map((t) => (
+              <button key={t} onClick={() => setTiers((p) => (p.includes(t) ? p.filter((x) => x !== t) : [...p, t]))} className={cn("rounded px-2 py-1 font-mono text-[11px]", tiers.includes(t) ? "bg-primary/30 text-ink" : "text-ink-3")}>
+                T{t}{t === 4 ? "+" : ""}
+              </button>
+            ))}
+          </div>
+          <Select value={riskF} onChange={(e) => setRiskF(e.target.value)} aria-label="Risk filter"><option value="">All risk</option>{["critical", "high", "medium", "low"].map((r) => <option key={r} value={r}>{fmt.label(r)}</option>)}</Select>
+          <Select value={statusF} onChange={(e) => setStatusF(e.target.value)} aria-label="Readiness filter"><option value="">All readiness</option>{Object.entries(STATUS_META).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select>
+          <label className="flex items-center gap-2 text-xs text-ink-2"><Switch checked={blastMode} onCheckedChange={setBlastMode} /> Blast radius</label>
+          <label className="flex items-center gap-2 text-xs text-ink-2"><Switch checked={showInternal} onCheckedChange={setShowInternal} /> Internal services</label>
+          <Button variant="ghost" size="sm" onClick={() => { setBlast(null); setSelected(null); setSearch(""); setEntityTypeF(""); setRiskF(""); setStatusF(""); setLayoutKey((k) => k + 1); }}><RotateCcw /> Reset</Button>
         </div>
-        <Select value={riskF} onChange={(e) => setRiskF(e.target.value)} aria-label="Risk filter"><option value="">All risk</option>{["critical", "high", "medium", "low"].map((r) => <option key={r} value={r}>{fmt.label(r)}</option>)}</Select>
-        <Select value={statusF} onChange={(e) => setStatusF(e.target.value)} aria-label="Readiness filter"><option value="">All readiness</option>{Object.entries(STATUS_META).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select>
-        <label className="flex items-center gap-2 text-xs text-ink-2"><Switch checked={blastMode} onCheckedChange={setBlastMode} /> Blast radius</label>
-        <label className="flex items-center gap-2 text-xs text-ink-2"><Switch checked={showInternal} onCheckedChange={setShowInternal} /> Internal services</label>
-        <Button variant="ghost" size="sm" onClick={() => { setBlast(null); setSelected(null); setSearch(""); setLayoutKey((k) => k + 1); }}><RotateCcw /> Reset</Button>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-2">
+          <div className="relative min-w-[240px] flex-1">
+            <BrainCircuit className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-cyan" />
+            <Input
+              className="pl-9 text-xs"
+              placeholder="Ask AI about this graph (e.g. 'Which supplier has the largest dependency impact?' or 'Which suppliers have unknown posture?')"
+              value={nlQuery}
+              onChange={(e) => setNlQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") askNetworkAi(); }}
+            />
+          </div>
+          <Button size="sm" variant="cyan" onClick={() => askNetworkAi()} disabled={nlBusy || !nlQuery.trim()}>
+            {nlBusy ? <LoaderCircle className="animate-spin" /> : <BrainCircuit />} Ask Graph AI
+          </Button>
+          <button type="button" onClick={() => askNetworkAi("Which supplier creates the largest dependency risk?")} className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-cyan/50 hover:text-cyan">Largest dependency risk</button>
+          <button type="button" onClick={() => askNetworkAi("Which suppliers have not been verified yet?")} className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-cyan/50 hover:text-cyan">Unknown posture</button>
+        </div>
+
+        {nlAnswer ? (
+          <div className="relative rounded-xl border border-cyan/30 bg-bg/85 p-3">
+            <button type="button" onClick={() => setNlAnswer(null)} aria-label="Close AI query" className="absolute right-2.5 top-2.5 rounded p-1 text-ink-3 hover:bg-surface-2 hover:text-ink">
+              <X className="size-3.5" />
+            </button>
+            <AiStructuredAnswer
+              answer={nlAnswer.answer}
+              mode={nlAnswer.mode}
+              provider={nlAnswer.provider}
+              model={nlAnswer.model}
+              usedFallback={nlAnswer.used_fallback}
+              fallbackReason={nlAnswer.fallback_reason}
+              facts={nlAnswer.facts}
+              assumptions={nlAnswer.assumptions}
+              predictions={nlAnswer.predictions}
+              recommendations={nlAnswer.recommendations}
+              missingInfo={nlAnswer.missing_info}
+              citations={nlAnswer.citations}
+              references={nlAnswer.references}
+              notice={nlAnswer.notice}
+            />
+          </div>
+        ) : null}
       </div>
 
       <div className="relative h-[calc(100vh-260px)] min-h-[560px] overflow-hidden rounded-2xl border border-line bg-surface/40 grid-bg">
@@ -344,6 +442,16 @@ function NetworkInner() {
             )}
             {blast ? (
               <>
+                {propNode ? (
+                  <div className="rounded-xl border border-purple-500/35 bg-purple-500/10 p-3 text-xs">
+                    <div className="mb-1.5 font-semibold uppercase tracking-wider text-purple-200">Direct vs Propagated Risk</div>
+                    <div className="grid grid-cols-3 gap-2 font-mono">
+                      <div><div className="text-[10px] text-ink-3">Direct</div><div className="text-sm font-semibold">{propNode.direct_risk}</div></div>
+                      <div><div className="text-[10px] text-ink-3">Indirect</div><div className="text-sm font-semibold text-purple-300">{propNode.indirect_risk}</div></div>
+                      <div><div className="text-[10px] text-ink-3">Combined</div><div className="text-sm font-semibold text-cyan">{propNode.combined_risk}</div></div>
+                    </div>
+                  </div>
+                ) : null}
                 <div className="rounded-xl border border-line p-3">
                   <Kv k="Blast radius score" v={`${blast.score} / 100`} mono />
                   <Kv k="Exposure factor" v={blast.exposure.toFixed(2)} mono />
