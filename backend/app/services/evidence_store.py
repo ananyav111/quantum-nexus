@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from ..models import CryptographicAsset, Supplier
 
 ALLOWED_EXT = {".pdf", ".json", ".csv", ".txt", ".xml", ".pem", ".crt", ".cer", ".der", ".md", ".yaml", ".yml", ".py", ".js", ".ts", ".java",
                ".go", ".c", ".h", ".cs", ".conf", ".cfg", ".ini", ".toml", ".properties", ".tf"}
+PRIVATE_KEY_RE = re.compile(rb"-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----", re.I)
 
 
 async def store_upload(file: UploadFile, org_id: int, supplier_id: int) -> tuple[str, str, bytes, str]:
@@ -29,6 +31,8 @@ async def store_upload(file: UploadFile, org_id: int, supplier_id: int) -> tuple
         raise HTTPException(413, f"File exceeds {s.max_upload_mb} MB limit")
     if not data:
         raise HTTPException(422, "Empty file")
+    if PRIVATE_KEY_RE.search(data):
+        raise HTTPException(422, "Security block: uploaded file appears to contain private key material, which must never be uploaded.")
     digest = hashlib.sha256(data).hexdigest()
     rel = Path("evidence") / str(org_id) / str(supplier_id) / f"{uuid.uuid4().hex}{ext}"
     full = Path(s.storage_dir) / rel

@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
 
-from .config import get_settings
+from .config import get_settings, validate_production_security
 from .database import SessionLocal, get_engine
 from .models import Organisation
 from .routers import admin, ai_reports, analyst, analytics, auth, automation, copilot, doc_intel, evidence, governance, industries, planning, portal, predictive, reports, suppliers, voice
@@ -40,6 +40,7 @@ async def drift_loop(interval_min: int) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
+    validate_production_security(s)
     Path(s.storage_dir).mkdir(parents=True, exist_ok=True)
     get_engine()
     task = None

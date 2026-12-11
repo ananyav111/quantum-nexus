@@ -480,7 +480,7 @@ def generate_procurement_clause_draft(
         f"machine-readable Cryptographic Bills of Materials (CBOM) or signed X.509/attestation metadata without "
         f"exposing private key material.\n"
         f"3. Security & Transition: Supplier shall notify Customer in writing of cryptographic vulnerabilities, certificate "
-        f"compromises, or schedule slips impacting agreed {cat_label.lower()} commitments, and provide reasonable "
+        f"compromises, or schedule slips impacting agreed {cat_label.lower().removesuffix(' commitments')} commitments, and provide reasonable "
         f"cooperation for cryptographic transitions and exit portability.\n"
         f"4. Disclaimer: Standard commercial cure periods, liability caps, and regulatory definitions remain governed by the Master Agreement."
     )
